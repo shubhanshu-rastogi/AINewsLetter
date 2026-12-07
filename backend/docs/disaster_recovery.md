@@ -39,7 +39,7 @@ python -m scripts.recover
 ```
 `WorkflowRecoveryService.recover_all()`:
 - lists **paused review workflows** (awaiting human action)
-- **drains the publication retry queue** (re-attempts failed channels; abandons at max retries)
+- **drains the publication retry queue now**, ignoring backoff (the scheduler's `publish_retry_drain` job also does this continuously; abandons at max retries)
 - marks **interrupted (stuck RUNNING) workflow + agent runs** as failed so they can be re-run
 - ensures the **scheduler** is running
 

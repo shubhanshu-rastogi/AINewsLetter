@@ -272,18 +272,31 @@ async def test_error_handling(session_factory, monkeypatch) -> None:
 # --------------------------------------------------------------------------- #
 # Scheduler + workflow integration
 # --------------------------------------------------------------------------- #
-async def test_scheduler_startup() -> None:
+async def test_scheduler_startup(monkeypatch) -> None:
     from app.agents.source_collection.scheduler import CollectionScheduler
+    from app.core.config import settings
 
     sched = CollectionScheduler()
     sched.start()
     try:
         assert sched.running is True
-        jobs = sched._scheduler.get_jobs()  # noqa: SLF001 - test introspection
-        assert len(jobs) == 2
+        jobs = {j.id for j in sched._scheduler.get_jobs()}  # noqa: SLF001 - test introspection
+        assert jobs == {"daily_source_collection", "weekly_newsletter_run", "publish_retry_drain"}
     finally:
         sched.shutdown()
     assert sched.running is False
+
+    # The retry drainer is optional.
+    monkeypatch.setattr(settings, "ENABLE_PUBLISH_RETRY_DRAINER", False)
+    sched = CollectionScheduler()
+    sched.start()
+    try:
+        assert {j.id for j in sched._scheduler.get_jobs()} == {  # noqa: SLF001
+            "daily_source_collection",
+            "weekly_newsletter_run",
+        }
+    finally:
+        sched.shutdown()
 
 
 async def test_workflow_integration(workflow_service, monkeypatch) -> None:

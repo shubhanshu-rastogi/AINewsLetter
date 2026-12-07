@@ -38,6 +38,28 @@ class PublicationRecordRead(ORMModel):
     created_at: datetime
 
 
+class RetryQueueEntryView(BaseModel):
+    id: str
+    publication_record_id: str
+    newsletter_id: str
+    channel: str
+    status: str  # pending | processing | done | abandoned
+    attempt: int
+    max_retries: int
+    next_attempt_at: str | None = None
+    last_error: str | None = None
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class RetryDrainResult(BaseModel):
+    processed: int
+    recovered: int
+    rescheduled: int
+    abandoned: int
+    skipped: int
+
+
 class AnalyticsRead(ORMModel):
     id: uuid.UUID
     newsletter_id: uuid.UUID

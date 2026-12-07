@@ -194,6 +194,10 @@ the platform — no `curl` required. It lets you:
   in offline/simulated mode — plus **where it was published**: live
   **Beehiiv ↗ / LinkedIn ↗** links once real publishing is on (otherwise
   *simulated* / *prepared* chips).
+- **Watch publishing retries** — a channel that failed for a temporary reason
+  (timeout, rate limit, 5xx) is queued and retried automatically with backoff;
+  the Dashboard's **Publishing retries** card shows what's queued, when it runs
+  next, and offers **↻ Retry now**.
 - **Survive restarts** — run state is checkpointed to PostgreSQL after every
   stage. A run waiting for review is still reviewable after a restart; a run cut
   off mid-pipeline shows as **Interrupted** with a **↻ Resume run** button.
@@ -328,6 +332,27 @@ curl -X POST http://localhost:8000/api/publish/{newsletter_id}/email       # pre
 curl http://localhost:8000/api/publications/{newsletter_id}/analytics
 ```
 
+#### Automatic retries for failed channels
+
+If a channel fails for a **temporary** reason (timeout, rate limit, 5xx), the
+run still completes (`publish_status: "partial"`) and that channel is put on the
+**retry queue**. The scheduler drains the queue every
+`PUBLISH_RETRY_DRAIN_INTERVAL_SECONDS` (2 min), retrying each entry with
+exponential backoff — 5 min, 10, 20, 40, … capped at 6 h — up to
+`PUBLISH_RETRY_QUEUE_MAX_ATTEMPTS` (6) times. Then it gives up and marks the
+channel `failed`. **Permanent** errors (bad credentials, unapproved issue) are not
+retried. Channels already published are never re-posted, and two drains can't
+retry the same entry (each entry is claimed atomically).
+
+```bash
+curl http://localhost:8000/api/publications/retry-queue?status=pending      # what's queued
+curl -X POST http://localhost:8000/api/publications/retry-queue/drain       # retry now (ignores backoff)
+```
+
+> The drainer runs on the scheduler, so it needs `ENABLE_SCHEDULER=true` on one
+> instance (the default). With the scheduler off, use **Retry now**, the drain
+> endpoint, or `python scripts/recover.py`.
+
 > **Auth note:** the `/api/publish`, `/api/publications`, and `/api/subscribers`
 > routes are protected by a reviewer dependency. If you set `REVIEW_AUTH_TOKEN`,
 > send `Authorization: Bearer <token>`; if it's unset (dev default), access is
@@ -396,6 +421,10 @@ Which LLM provider is used is controlled by `LLM_PROVIDER` (`anthropic` |
 | `ENABLE_METRICS` | `true` | Expose Prometheus `/metrics` |
 | `ENABLE_TRACING` / `OTEL_EXPORTER_OTLP_ENDPOINT` | `false` / — | OpenTelemetry tracing |
 | `VISUAL_STORAGE_ROOT` | `storage` | Where generated images are written |
+| `ENABLE_PUBLISH_RETRY_DRAINER` | `true` | Scheduled retry of transiently failed publications (needs `ENABLE_SCHEDULER`) |
+| `PUBLISH_RETRY_DRAIN_INTERVAL_SECONDS` | `120` | How often the retry queue is checked |
+| `PUBLISH_RETRY_QUEUE_MAX_ATTEMPTS` | `6` | Queued attempts before a channel is given up on |
+| `PUBLISH_RETRY_QUEUE_BASE_DELAY_SECONDS` / `..._MAX_DELAY_SECONDS` | `300` / `21600` | Backoff: base × 2ⁿ, capped (5 min → 6 h) |
 | `WORKFLOW_CHECKPOINTER` | `auto` | Where run state is checkpointed: `auto` (PostgreSQL when the DB is Postgres, a SQLite file for SQLite dev, else memory), `postgres`, `sqlite`, or `memory` (runs don't survive restarts). In `auto`, if the store can't be opened the API logs `workflow_checkpointer_fallback` and uses memory; an explicit mode fails startup instead. |
 | `WORKFLOW_CHECKPOINT_SQLITE_PATH` | `storage/workflow_checkpoints.sqlite` | Checkpoint file for the `sqlite` mode |
 | `WORKFLOW_CHECKPOINT_POOL_SIZE` | `5` | Max PostgreSQL connections used by the checkpointer |
@@ -427,7 +456,7 @@ publishing is on, and `REDIS_URL` when Redis is on.
 | `/api/visuals` | Cover / carousel generation & retrieval |
 | `/api/reviews` | Human review sessions & feedback |
 | `/api/publish` 🔒 | Publishing actions (Beehiiv / LinkedIn / email) |
-| `/api/publications` 🔒 | Publication history & analytics |
+| `/api/publications` 🔒 | Publication history & analytics; `retry-queue` (list) + `retry-queue/drain` (retry now) |
 | `/api/subscribers` 🔒 | Subscriber management |
 | `/api/v1/...` | Versioned core API |
 | `/health`, `/health/live`, `/health/ready`, `/metrics` | Ops probes |
@@ -447,7 +476,7 @@ All under `backend/scripts/`:
 | `bash scripts/run_local.sh` | Run the API locally with autoreload |
 | `bash scripts/create_migration.sh "msg"` | Autogenerate an Alembic migration |
 | `bash scripts/backup_database.sh` / `restore_database.sh` | DB backup / restore |
-| `python scripts/recover.py` | Recover paused workflows / drain failed publications |
+| `python scripts/recover.py` | Recover paused workflows / retry all queued publications now |
 | `python scripts/load_test.py` | Concurrency / load harness |
 
 ---
@@ -498,5 +527,8 @@ gate. See [`backend/docs/cicd.md`](backend/docs/cicd.md).
 | Workflow stuck at `human_review` | By design — submit a review to resume (step 3 above). |
 | Run shows **Interrupted** | The API process stopped mid-run. Click **↻ Resume run** (or `POST /api/workflows/{id}/resume`). |
 | Runs vanish / reset after a restart | The checkpointer fell back to memory — check the startup log for `workflow_checkpointer_fallback` (DB unreachable) and the `checkpointer` field in `/api/workflows/{id}/status`. |
+| A channel shows **retrying** | A temporary failure; it's queued and retried automatically. Hover the chip for the next attempt and last error, or click **↻ Retry now** on the Dashboard. |
+| A channel shows **gave up** | It kept failing (or hit a permanent error such as bad credentials). Fix the cause, then `POST /api/publications/{id}/retry`. |
+| Retries never happen | `ENABLE_SCHEDULER` or `ENABLE_PUBLISH_RETRY_DRAINER` is off on every instance — use **Retry now** or enable the scheduler on one instance. |
 | History shows "Beehiiv · simulated", no link | Real publishing is off, so there's no public post. Turn on `ENABLE_REAL_PUBLISHING` and set the keys. |
 | Duplicate weekly runs | Scheduler is enabled on more than one replica — run it on a single leader. |

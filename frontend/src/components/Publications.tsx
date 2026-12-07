@@ -1,4 +1,18 @@
-import { Publication } from "../api";
+import { Publication, RetryEntry } from "../api";
+
+export function fmtTime(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+export function retryHint(r: RetryEntry): string {
+  const parts = [`Automatic retry ${r.attempt}/${r.max_retries} attempts used`];
+  if (r.status === "pending" && r.next_attempt_at) parts.push(`next attempt ${fmtTime(r.next_attempt_at)}`);
+  if (r.status === "processing") parts.push("retrying now");
+  if (r.status === "abandoned") parts.push("gave up");
+  if (r.last_error) parts.push(`last error: ${r.last_error}`);
+  return parts.join(" · ");
+}
 
 const CHANNEL_LABEL: Record<string, string> = {
   beehiiv: "Beehiiv",
@@ -14,9 +28,15 @@ export function PublicationLinks({ pubs }: { pubs: Publication[] | undefined }) 
       {pubs.map((p) => {
         const name = CHANNEL_LABEL[p.channel ?? ""] ?? p.channel ?? "?";
         if (p.status !== "published") {
+          const retrying = p.retry && (p.retry.status === "pending" || p.retry.status === "processing");
+          const label = retrying ? "retrying" : p.retry?.status === "abandoned" ? "gave up" : (p.status ?? "pending");
           return (
-            <span key={p.channel} className="pub-chip pub-failed" title={p.error ?? undefined}>
-              {name} · {p.status ?? "pending"}
+            <span
+              key={p.channel}
+              className={`pub-chip ${retrying ? "pub-retrying" : "pub-failed"}`}
+              title={p.retry ? retryHint(p.retry) : (p.error ?? undefined)}
+            >
+              {name} · {label}
             </span>
           );
         }

@@ -11,7 +11,7 @@
 | LB marking instance down | `GET /health/ready` | inspect `dependencies[]` — db/redis/scheduler/disk |
 | 5xx spike | Grafana request panel; logs by `request_id` | identify failing route; check DB/Redis |
 | Workflows stuck | `ainl_active_review_sessions`; `workflow_runs` table | `python -m scripts.recover` |
-| Publications failing | `ainl_publication_failure_count`; `publication_failures` | inspect error_type; `POST /api/publications/{id}/retry` or drain via recover |
+| Publications failing | `ainl_publication_failure_count`; `ainl_publish_retry_queue_open`; `ainl_publish_retry_outcomes{outcome="abandoned"}`; `GET /api/publications/retry-queue` | Transient failures retry automatically (scheduler). Inspect `last_error`; for `abandoned` entries fix the cause, then `POST /api/publications/{id}/retry`. Force an immediate pass: `POST /api/publications/retry-queue/drain` |
 | Rate-limit complaints | `ainl_rate_limited_requests` | adjust `RATE_LIMIT_PER_MINUTE` / investigate abuse |
 
 ## Common procedures

@@ -21,10 +21,12 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from app.agents.publishing import retry_queue
 from app.core.logging import get_logger
 from app.models.enums import ExecutionStatus, NewsletterStatus
 from app.models.newsletter import Newsletter
 from app.models.publication_record import PublicationRecord
+from app.models.retry_queue import RetryQueueEntry
 from app.models.workflow_run import WorkflowRun
 from app.workflows.checkpointer import CheckpointerHandle, memory_checkpointer, open_checkpointer
 from app.workflows.graph import (
@@ -193,7 +195,12 @@ _DB_RUN_STATE = {
 }
 
 
-def _publication_view(record: PublicationRecord) -> dict[str, Any]:
+def _iso(value: datetime | None) -> str | None:
+    """ISO-8601 with an explicit UTC offset (SQLite hands back naive datetimes)."""
+    return retry_queue.as_utc(value).isoformat() if value else None
+
+
+def _publication_view(record: PublicationRecord, retry: RetryQueueEntry | None = None) -> dict[str, Any]:
     meta = record.channel_metadata or {}
     channel = record.channel.value if record.channel else None
     # "simulated" = nothing actually went out: simulated Beehiiv/LinkedIn posts,
@@ -205,8 +212,10 @@ def _publication_view(record: PublicationRecord) -> dict[str, Any]:
         "url": meta.get("web_url"),
         "simulated": simulated,
         "external_id": record.external_publication_id,
-        "published_at": record.publication_date.isoformat() if record.publication_date else None,
+        "published_at": _iso(record.publication_date),
         "error": record.error_message,
+        # Queued automatic retry (when this channel failed transiently).
+        "retry": retry_queue.entry_view(retry) if retry is not None else None,
     }
 
 
@@ -235,6 +244,18 @@ class WorkflowService:
     def _is_running(self, workflow_run_id: str) -> bool:
         task = self._tasks.get(workflow_run_id)
         return task is not None and not task.done()
+
+    async def _run_tracked(self, workflow_run_id: str, coro_factory):
+        """Execute graph work in-line but registered as this run's live task.
+
+        Without this, a synchronous start/review would look ``interrupted`` to
+        concurrent status requests (and could be resumed twice).
+        """
+        if self._is_running(workflow_run_id):
+            raise WorkflowConflictError("Run is already running.")
+        task = asyncio.create_task(self._with_session_factory(coro_factory))
+        self._tasks[workflow_run_id] = task
+        return await task
 
     async def _create_run(self) -> tuple[str, str, int]:
         """Create the newsletter + workflow_run rows; return their ids."""
@@ -271,8 +292,8 @@ class WorkflowService:
         """
         wf_id, nl_id, issue_number = await self._create_run()
         logger.info("workflow_started", workflow_run_id=wf_id, issue_number=issue_number)
-        state = await self._with_session_factory(
-            lambda: self.graph.ainvoke(_initial_state(wf_id, nl_id, issue_number), thread_config(wf_id))
+        state = await self._run_tracked(
+            wf_id, lambda: self.graph.ainvoke(_initial_state(wf_id, nl_id, issue_number), thread_config(wf_id))
         )
         return {
             "workflow_run_id": wf_id,
@@ -364,9 +385,27 @@ class WorkflowService:
             .scalars()
             .all()
         )
+        retries: dict[Any, RetryQueueEntry] = {}
+        if rows:
+            entries = (
+                (
+                    await session.execute(
+                        select(RetryQueueEntry)
+                        .where(RetryQueueEntry.publication_record_id.in_([r.id for r in rows]))
+                        .order_by(RetryQueueEntry.created_at.asc())
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for entry in entries:  # newest entry per record wins
+                if entry.status != retry_queue.DONE:
+                    retries[entry.publication_record_id] = entry
+                else:
+                    retries.pop(entry.publication_record_id, None)
         out: dict[str, list[dict[str, Any]]] = {}
         for rec in sorted(rows, key=lambda r: r.channel.value if r.channel else ""):
-            out.setdefault(str(rec.newsletter_id), []).append(_publication_view(rec))
+            out.setdefault(str(rec.newsletter_id), []).append(_publication_view(rec, retries.get(rec.id)))
         return out
 
     async def get_status(self, workflow_run_id: str) -> dict[str, Any] | None:
@@ -408,14 +447,15 @@ class WorkflowService:
         if self._is_running(workflow_run_id) or Nodes.APPROVAL_ROUTER not in (snapshot.next or ()):
             raise WorkflowConflictError("Run is not awaiting review.")
         review_session_id = snapshot.values.get("review_session_id")
-        await self._with_session_factory(
+        await self._run_tracked(
+            workflow_run_id,
             lambda: resume_workflow_after_review(
                 self.graph,
                 workflow_run_id,
                 review_session_id,
                 approval_status,
                 feedback_items,
-            )
+            ),
         )
         return await self.get_status(workflow_run_id)
 
@@ -494,9 +534,9 @@ class WorkflowService:
                     "newsletter_status": (nl.status.value if nl and nl.status else None),
                     "run_state": run_state,
                     "publications": publications.get(str(nl.id), []) if nl else [],
-                    "created_at": run.created_at.isoformat() if run.created_at else None,
-                    "started_at": run.started_at.isoformat() if run.started_at else None,
-                    "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+                    "created_at": _iso(run.created_at),
+                    "started_at": _iso(run.started_at),
+                    "finished_at": _iso(run.finished_at),
                 }
             )
         return out

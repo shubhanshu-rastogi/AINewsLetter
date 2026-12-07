@@ -153,3 +153,4 @@ textarea { resize: vertical; min-height: 80px; }
 .pub-live:hover { text-decoration: none; background: #10241d; }
 .pub-sim { color: var(--text-faint); }
 .pub-failed { color: var(--red); border-color: #5a2424; }
+.pub-retrying { color: var(--amber); border-color: #5a4710; }

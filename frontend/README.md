@@ -14,6 +14,9 @@ newsletter platform. It talks to the FastAPI backend over REST.
   issue's self-hosted **web page** (rendered HTML, shareable) and a **Published**
   column: live **Beehiiv ↗ / LinkedIn ↗** links when real publishing is on,
   otherwise *simulated* / *prepared* chips (hover for why).
+- **Publishing retries** — the Dashboard lists channels queued for automatic
+  retry (attempts, next attempt, last error) with a **↻ Retry now** button;
+  History chips show *retrying* / *gave up* (hover for details).
 - **Resume interrupted runs** — if the backend restarted mid-run, the run shows
   as **Interrupted** with a **↻ Resume run** button that continues from the last
   completed stage.
@@ -82,6 +85,7 @@ src/
 ├── components/
 │   ├── RunState.tsx    # status badge, progress bar, stage stepper
 │   ├── Publications.tsx# per-channel published links / status chips
+│   ├── RetryQueueCard.tsx # Dashboard card for queued publication retries
 │   └── DraftPreview.tsx# renders the generated newsletter content
 └── pages/
     ├── Login.tsx

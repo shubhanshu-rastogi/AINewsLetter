@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, RunListItem, Sources, Workflows } from "../api";
+import RetryQueueCard from "../components/RetryQueueCard";
 import { RunBadge } from "../components/RunState";
 
 export default function Dashboard() {
@@ -77,6 +78,8 @@ export default function Dashboard() {
           </div>
         </div>
       )}
+
+      <RetryQueueCard />
 
       <div className="card">
         <div className="row" style={{ marginBottom: 12 }}>

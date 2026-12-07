@@ -25,6 +25,10 @@ DATABASE_QUERY_DURATION = Histogram("ainl_database_query_duration_seconds", "Dat
 
 # --- Live gauges ---
 ACTIVE_REVIEW_SESSIONS = Gauge("ainl_active_review_sessions", "Review sessions awaiting a decision")
+PUBLISH_RETRY_QUEUE_OPEN = Gauge("ainl_publish_retry_queue_open", "Publication retries pending or in progress")
+PUBLISH_RETRY_OUTCOMES = Counter(
+    "ainl_publish_retry_outcomes", "Queued publication retry attempts by outcome", ["outcome"]
+)
 RATE_LIMITED_REQUESTS = Counter("ainl_rate_limited_requests", "Requests rejected by the rate limiter", ["group"])
 
 

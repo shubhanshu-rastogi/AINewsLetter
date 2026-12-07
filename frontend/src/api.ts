@@ -86,6 +86,30 @@ export interface Publication {
   external_id: string | null;
   published_at: string | null;
   error: string | null;
+  retry: RetryEntry | null; // queued automatic retry, when the channel failed transiently
+}
+
+// One entry in the publication retry queue (drained automatically with backoff).
+export interface RetryEntry {
+  id: string;
+  publication_record_id: string;
+  newsletter_id: string;
+  channel: string;
+  status: "pending" | "processing" | "done" | "abandoned";
+  attempt: number;
+  max_retries: number;
+  next_attempt_at: string | null;
+  last_error: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface DrainResult {
+  processed: number;
+  recovered: number;
+  rescheduled: number;
+  abandoned: number;
+  skipped: number;
 }
 
 export interface WorkflowStatus {
@@ -177,6 +201,15 @@ export const Newsletters = {
   get: (id: string) => api.get<NewsletterDraft>(`/api/newsletters/${id}`),
   // Public, shareable HTML page for an issue (opens in a new tab).
   htmlUrl: (id: string) => `${BASE}/api/newsletters/${id}/html`,
+};
+
+export const Publications = {
+  retryQueue: (statuses: string[] = []) =>
+    api.get<RetryEntry[]>(
+      `/api/publications/retry-queue${statuses.length ? "?" + statuses.map((s) => `status=${s}`).join("&") : ""}`,
+    ),
+  // Retry every queued publication now (ignores the backoff schedule).
+  retryNow: () => api.post<DrainResult>("/api/publications/retry-queue/drain?force=true"),
 };
 
 export const Sources = {

@@ -16,6 +16,7 @@ from app.agents.publishing import (
     email_preparer,
     linkedin_publisher,
     publication_tracker,
+    retry_queue,
 )
 from app.agents.publishing.exceptions import (
     PublicationNotApprovedError,
@@ -38,7 +39,6 @@ from app.models.enums import (
 from app.models.newsletter import Newsletter
 from app.models.publication_analytics import PublicationAnalytics  # noqa: F401 (registry)
 from app.models.publication_failure import PublicationFailure
-from app.models.retry_queue import RetryQueueEntry
 from app.models.review_session import ReviewSession
 
 logger = get_logger("publishing")
@@ -194,6 +194,8 @@ class PublisherAgent:
             record.external_publication_id = result.external_id
             record.error_message = None
             record.channel_metadata = result.metadata
+            # A success (workflow, manual retry, or queue drain) resolves any queued retry.
+            await retry_queue.close_open_entries(session, record.id, retry_queue.DONE)
             await session.flush()
             await analytics_collector.collect_analytics(
                 session,
@@ -234,17 +236,12 @@ class PublisherAgent:
                 )
             )
             if retryable:
-                session.add(
-                    RetryQueueEntry(
-                        publication_record_id=record.id,
-                        newsletter_id=nid,
-                        channel=channel.value,
-                        attempt=record.retry_count,
-                        status="pending",
-                        last_error=str(exc),
-                    )
-                )
-                logger.info("retry_scheduled", channel=channel.value, attempt=record.retry_count)
+                # One open queue entry per record: a failed retry refreshes it
+                # instead of adding another (the drainer owns attempt/backoff).
+                await retry_queue.enqueue_or_update(session, record, str(exc))
+                logger.info("retry_scheduled", channel=channel.value, failures=record.retry_count)
+            else:
+                await retry_queue.close_open_entries(session, record.id, retry_queue.ABANDONED, str(exc))
             await session.commit()
 
     # ------------------------------------------------------------------ #

@@ -220,3 +220,32 @@ async def test_workflow_publishes_after_approval(workflow_service, session_facto
     async with session_factory() as s:
         records = await s.scalar(select(func.count()).select_from(PublicationRecord))
     assert records == 3  # beehiiv + linkedin + email
+
+
+def test_retry_queue_endpoints(api_client: TestClient, monkeypatch) -> None:
+    from app.agents.publishing import linkedin_publisher, retry_manager
+    from app.agents.publishing.exceptions import RetryablePublishError
+
+    async def _no_sleep(_s):
+        return None
+
+    async def linkedin_down(package):
+        raise RetryablePublishError("LinkedIn 503")
+
+    monkeypatch.setattr(retry_manager.asyncio, "sleep", _no_sleep)
+    original = linkedin_publisher.publish_post
+    monkeypatch.setattr(linkedin_publisher, "publish_post", linkedin_down)
+
+    # Empty queue; the literal path is not captured by the /{newsletter_id} route.
+    assert api_client.get("/api/publications/retry-queue").json() == []
+
+    nid = api_client.newsletter_id  # type: ignore[attr-defined]
+    assert api_client.post(f"/api/publish/{nid}/linkedin").json()["channels"]["linkedin"]["status"] == "retrying"
+    queue = api_client.get("/api/publications/retry-queue", params={"status": "pending"}).json()
+    assert len(queue) == 1 and queue[0]["channel"] == "linkedin" and queue[0]["attempt"] == 0
+
+    # LinkedIn recovers → "retry now" publishes it and closes the entry.
+    monkeypatch.setattr(linkedin_publisher, "publish_post", original)
+    drained = api_client.post("/api/publications/retry-queue/drain").json()
+    assert drained["recovered"] == 1 and drained["processed"] == 1
+    assert api_client.get("/api/publications/retry-queue", params={"status": "done"}).json()[0]["status"] == "done"

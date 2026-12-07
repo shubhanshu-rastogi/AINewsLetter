@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,7 @@ from app.agents.publishing.exceptions import (
     ValidationFailedError,
 )
 from app.agents.publishing.publisher_agent import PublisherAgent
+from app.agents.publishing.retry_queue import RetryQueueDrainer
 from app.api.deps import get_session, require_reviewer
 from app.db.session import AsyncSessionLocal
 from app.models.publication_analytics import PublicationAnalytics
@@ -24,6 +25,8 @@ from app.schemas.publishing import (
     PublicationRecordRead,
     PublishRequest,
     PublishResponse,
+    RetryDrainResult,
+    RetryQueueEntryView,
 )
 
 # Publishing actions (POST /api/publish/...) - protected
@@ -79,6 +82,26 @@ async def prepare_email(newsletter_id: uuid.UUID) -> EmailPackageResponse:
 async def list_publications(session: AsyncSession = Depends(get_session)) -> list[PublicationRecord]:
     stmt = select(PublicationRecord).order_by(PublicationRecord.created_at.desc()).limit(200)
     return list((await session.execute(stmt)).scalars().all())
+
+
+# Retry-queue routes are declared before "/{newsletter_id}" so the literal
+# path isn't captured (and rejected) by the UUID route.
+@publications_router.get("/retry-queue", response_model=list[RetryQueueEntryView])
+async def list_retry_queue(
+    status: list[str] | None = Query(default=None, description="Filter: pending, processing, done, abandoned"),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[RetryQueueEntryView]:
+    """Queued publication retries (newest first)."""
+    entries = await RetryQueueDrainer(AsyncSessionLocal).list_entries(status, limit)
+    return [RetryQueueEntryView(**e) for e in entries]
+
+
+@publications_router.post("/retry-queue/drain", response_model=RetryDrainResult)
+async def drain_retry_queue(
+    force: bool = Query(default=True, description="Ignore the backoff schedule (retry now)"),
+) -> RetryDrainResult:
+    """Retry queued publications now (the scheduler also does this periodically)."""
+    return RetryDrainResult(**await RetryQueueDrainer(AsyncSessionLocal).drain(force=force))
 
 
 @publications_router.get("/{newsletter_id}", response_model=list[PublicationRecordRead])

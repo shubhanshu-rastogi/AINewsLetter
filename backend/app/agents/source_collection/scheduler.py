@@ -1,8 +1,10 @@
-"""APScheduler-based scheduling for collection + the weekly newsletter run.
+"""APScheduler-based scheduling for collection, the weekly run, and retries.
 
 Schedules:
   - Daily content collection at 08:00 UTC
   - Weekly newsletter workflow every Friday at 06:00 UTC
+  - Publication retry-queue drain every PUBLISH_RETRY_DRAIN_INTERVAL_SECONDS
+    (when ENABLE_PUBLISH_RETRY_DRAINER is on)
 
 Overlap is prevented via ``max_instances=1`` + ``coalesce=True``.
 """
@@ -11,13 +13,17 @@ from __future__ import annotations
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
+from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.metrics import SCHEDULER_RUNS
 
 logger = get_logger("collection.scheduler")
 
 DAILY_COLLECTION_JOB_ID = "daily_source_collection"
 WEEKLY_NEWSLETTER_JOB_ID = "weekly_newsletter_run"
+PUBLISH_RETRY_JOB_ID = "publish_retry_drain"
 
 
 async def run_daily_collection() -> None:
@@ -37,8 +43,22 @@ async def run_weekly_newsletter() -> None:
 
     logger.info("scheduled_newsletter_started")
     service = get_workflow_service()
-    result = await service.start_newsletter_workflow()
+    # Background start: the run is tracked as live, so the UI shows real
+    # progress (and it is never mistaken for an interrupted run).
+    result = await service.start_newsletter_workflow_background()
     logger.info("scheduled_newsletter_started_run", workflow_run_id=result["workflow_run_id"])
+
+
+async def run_publish_retry_drain() -> None:
+    """Job: retry publications whose backoff has elapsed."""
+    from app.agents.publishing.retry_queue import RetryQueueDrainer
+    from app.db.session import AsyncSessionLocal
+
+    SCHEDULER_RUNS.labels(job=PUBLISH_RETRY_JOB_ID).inc()
+    try:
+        await RetryQueueDrainer(AsyncSessionLocal).drain()
+    except Exception as exc:  # noqa: BLE001 - never kill the scheduler
+        logger.error("publish_retry_drain_failed", error=str(exc))
 
 
 class CollectionScheduler:
@@ -73,12 +93,20 @@ class CollectionScheduler:
             misfire_grace_time=3600,
             replace_existing=True,
         )
+        jobs = [DAILY_COLLECTION_JOB_ID, WEEKLY_NEWSLETTER_JOB_ID]
+        if settings.ENABLE_PUBLISH_RETRY_DRAINER:
+            scheduler.add_job(
+                run_publish_retry_drain,
+                IntervalTrigger(seconds=max(10, settings.PUBLISH_RETRY_DRAIN_INTERVAL_SECONDS)),
+                id=PUBLISH_RETRY_JOB_ID,
+                max_instances=1,
+                coalesce=True,
+                replace_existing=True,
+            )
+            jobs.append(PUBLISH_RETRY_JOB_ID)
         scheduler.start()
         self._scheduler = scheduler
-        logger.info(
-            "scheduler_started",
-            jobs=[DAILY_COLLECTION_JOB_ID, WEEKLY_NEWSLETTER_JOB_ID],
-        )
+        logger.info("scheduler_started", jobs=jobs)
 
     def shutdown(self) -> None:
         if self._scheduler is not None:

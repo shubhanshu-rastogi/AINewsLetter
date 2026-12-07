@@ -48,6 +48,7 @@ class PublicationView(BaseModel):
     external_id: str | None = None
     published_at: str | None = None
     error: str | None = None
+    retry: dict | None = None  # queued automatic retry (status, attempt, next_attempt_at, ...)
 
 
 class WorkflowStatusResponse(BaseModel):

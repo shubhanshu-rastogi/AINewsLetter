@@ -21,7 +21,6 @@ from app.core.logging import get_logger
 from app.core.metrics import ACTIVE_REVIEW_SESSIONS
 from app.models.agent_run import AgentRun
 from app.models.enums import ExecutionStatus, ReviewState
-from app.models.retry_queue import RetryQueueEntry
 from app.models.review_session import ReviewSession
 from app.models.workflow_run import WorkflowRun
 
@@ -46,42 +45,16 @@ class WorkflowRecoveryService:
         return ids
 
     async def recover_failed_publications(self) -> dict[str, int]:
-        """Drain pending retry-queue entries via the publisher agent."""
-        from app.agents.publishing.publisher_agent import PublisherAgent
+        """Retry every pending queue entry now, ignoring the backoff schedule.
 
-        agent = PublisherAgent(self.session_factory)
-        async with self.session_factory() as session:
-            entries = (
-                (await session.execute(select(RetryQueueEntry).where(RetryQueueEntry.status == "pending")))
-                .scalars()
-                .all()
-            )
-            targets = [(str(e.id), str(e.publication_record_id)) for e in entries]
+        The scheduled drainer (``ENABLE_PUBLISH_RETRY_DRAINER``) normally does
+        this on its own; recovery forces an immediate pass.
+        """
+        from app.agents.publishing.retry_queue import RetryQueueDrainer
 
-        recovered = 0
-        abandoned = 0
-        for entry_id, record_id in targets:
-            try:
-                out = await agent.retry_publication(record_id)
-                succeeded = (out.get("result") or {}).get("status") == "published"
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("retry_failed", record_id=record_id, error=str(exc))
-                succeeded = False
-            async with self.session_factory() as session:
-                entry = await session.get(RetryQueueEntry, _uuid(entry_id))
-                if entry is None:
-                    continue
-                if succeeded:
-                    entry.status = "done"
-                    recovered += 1
-                else:
-                    entry.attempt += 1
-                    if entry.attempt >= entry.max_retries:
-                        entry.status = "abandoned"
-                        abandoned += 1
-                await session.commit()
-        logger.info("recovery_publications", recovered=recovered, abandoned=abandoned)
-        return {"recovered": recovered, "abandoned": abandoned, "processed": len(targets)}
+        summary = await RetryQueueDrainer(self.session_factory).drain(force=True, limit=10_000)
+        logger.info("recovery_publications", **summary)
+        return summary
 
     async def recover_stuck_workflows(self) -> int:
         """Mark long-running (interrupted) workflow runs as failed.
@@ -154,9 +127,3 @@ class WorkflowRecoveryService:
         }
         logger.info("workflow_recovery_completed")
         return summary
-
-
-def _uuid(value: str):
-    import uuid
-
-    return uuid.UUID(value)

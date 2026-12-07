@@ -37,7 +37,7 @@ flowchart TB
       A2["/api/settings — read / update config"]
       A3["/api/workflows — start, status, list, review, resume"]
       A4["/api/newsletters — drafts + {id}/html"]
-      A5["/api/publish · /api/subscribers · /health · /metrics"]
+      A5["/api/publish · /api/publications (+ retry-queue) · /api/subscribers · /health · /metrics"]
     end
 
     A2 <--> RC[runtime config service]
@@ -54,6 +54,9 @@ flowchart TB
     A4 --> DB
     GRAPH --> PUB[publisher]
     PUB -. when ENABLE_REAL_PUBLISHING .-> EXT["Beehiiv / LinkedIn / email"]
+    PUB -->|"transient failure"| RQ[("retry_queue")]
+    SCHED["scheduler: publish_retry_drain<br/>(backoff, atomic claims)"] --> RQ
+    SCHED -->|"retry due entries"| PUB
     CFG -. read by .-> GRAPH
 ```
 
@@ -80,6 +83,10 @@ flowchart TB
   public URL). Real publishing captures Beehiiv's `web_url` and the LinkedIn
   post URL; publishing is idempotent per channel, so a resume or retry never
   double-posts.
+- A channel that fails transiently goes on the `retry_queue` (one open entry
+  per channel). The scheduler's `publish_retry_drain` job retries due entries
+  with exponential backoff and gives up after `PUBLISH_RETRY_QUEUE_MAX_ATTEMPTS`;
+  the Dashboard shows the queue and offers **Retry now**.
 
 ## How the agents connect
 

@@ -128,6 +128,16 @@ class Settings(BaseSettings):
     MAX_PUBLISH_RETRIES: int = 3
     PUBLISH_RETRY_BASE_DELAY: float = 1.0
 
+    # Retry queue drainer: re-publishes channels that failed transiently
+    # (runs on the scheduler leader; ENABLE_SCHEDULER must be on).
+    ENABLE_PUBLISH_RETRY_DRAINER: bool = True
+    PUBLISH_RETRY_DRAIN_INTERVAL_SECONDS: int = 120  # how often the queue is checked
+    PUBLISH_RETRY_QUEUE_MAX_ATTEMPTS: int = 6  # queued attempts before giving up
+    PUBLISH_RETRY_QUEUE_BASE_DELAY_SECONDS: int = 300  # 5m, 10m, 20m, 40m, ...
+    PUBLISH_RETRY_QUEUE_MAX_DELAY_SECONDS: int = 21_600  # backoff cap (6h)
+    PUBLISH_RETRY_DRAIN_BATCH: int = 20  # entries handled per drain
+    PUBLISH_RETRY_LEASE_SECONDS: int = 900  # a crashed drain's claim expires after this
+
     # ------------------------------------------------------------------ #
     # Platform / operations
     # ------------------------------------------------------------------ #
