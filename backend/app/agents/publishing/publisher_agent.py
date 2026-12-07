@@ -61,7 +61,9 @@ class PublisherAgent:
             newsletter = await session.get(Newsletter, nid)
             if newsletter is None:
                 raise ValidationFailedError("Newsletter not found.")
-            if newsletter.status != NewsletterStatus.APPROVED:
+            # PUBLISHED is allowed so a partial publish can be retried / a run
+            # resumed; already-published channels are skipped (idempotent).
+            if newsletter.status not in (NewsletterStatus.APPROVED, NewsletterStatus.PUBLISHED):
                 raise PublicationNotApprovedError(f"Newsletter status is {newsletter.status}, not APPROVED.")
             approved_review = await session.scalar(
                 select(ReviewSession).where(
@@ -130,9 +132,35 @@ class PublisherAgent:
             "publish_status": overall,
         }
 
+    async def _already_published(self, newsletter_id: str, channel: PublicationChannel) -> dict[str, Any] | None:
+        """Return the existing result if this channel already published this issue."""
+        from app.models.publication_record import PublicationRecord
+
+        async with self.session_factory() as session:
+            record = await session.scalar(
+                select(PublicationRecord).where(
+                    PublicationRecord.newsletter_id == uuid.UUID(str(newsletter_id)),
+                    PublicationRecord.channel == channel,
+                    PublicationRecord.publish_state == PublishState.PUBLISHED.value,
+                )
+            )
+            if record is None:
+                return None
+            return {
+                "status": "published",
+                "external_id": record.external_publication_id,
+                "metadata": record.channel_metadata or {},
+                "skipped": True,
+            }
+
     async def _publish_one(
         self, newsletter_id: str, channel: PublicationChannel, package: dict, subscriber_count: int
     ) -> dict[str, Any]:
+        # Idempotency: a resumed run or a retry must never double-post a channel.
+        existing = await self._already_published(newsletter_id, channel)
+        if existing is not None:
+            logger.info("publication_skipped_already_published", channel=channel.value)
+            return existing
         try:
             result = await self._publish_channel(channel, package)
             await self.record_publication(newsletter_id, channel, result, subscriber_count)

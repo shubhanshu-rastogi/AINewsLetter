@@ -38,6 +38,13 @@ def build_carousel_payload(package: dict) -> dict:
     }
 
 
+def post_url(urn: str | None) -> str | None:
+    """Public URL of a LinkedIn post from its URN (``urn:li:share:…`` / ``urn:li:ugcPost:…``)."""
+    if urn and urn.startswith("urn:li:"):
+        return f"https://www.linkedin.com/feed/update/{urn}/"
+    return None
+
+
 async def _linkedin_request(endpoint: str, payload: dict) -> str:
     headers = {"Authorization": f"Bearer {settings.LINKEDIN_CLIENT_SECRET}"}
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -47,7 +54,8 @@ async def _linkedin_request(endpoint: str, payload: dict) -> str:
         if resp.status_code in (401, 403):
             raise PermanentPublishError("LinkedIn authentication failed")
         resp.raise_for_status()
-        return resp.json().get("id", "")
+        # The created entity URN comes back in the X-RestLi-Id header (and/or "id").
+        return resp.headers.get("x-restli-id") or resp.json().get("id", "")
 
 
 async def _simulate(kind: str) -> PublishResult:
@@ -72,13 +80,14 @@ async def publish_post(package: dict) -> PublishResult:
         raise RetryablePublishError(f"LinkedIn timeout: {exc}") from exc
     except httpx.HTTPError as exc:
         raise RetryablePublishError(f"LinkedIn network error: {exc}") from exc
-    logger.info("linkedin_publication_completed", kind="post", external_id=external_id)
+    web_url = post_url(external_id)
+    logger.info("linkedin_publication_completed", kind="post", external_id=external_id, web_url=web_url)
     return PublishResult(
         success=True,
         channel="linkedin",
         status=PublishState.PUBLISHED,
         external_id=external_id,
-        metadata={"simulated": False, "kind": "post"},
+        metadata={"simulated": False, "kind": "post", "web_url": web_url},
     )
 
 

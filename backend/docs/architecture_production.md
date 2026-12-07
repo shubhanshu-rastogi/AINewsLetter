@@ -59,5 +59,5 @@ flowchart TB
 ## Scaling to the target volumes
 
 - **100k+ articles / 10k+ newsletters / 1M+ agent runs / multi-year history** — time-partition the high-volume tables (`collected_articles`, `agent_runs`, `publication_analytics`) by month/quarter; move analytics reads to a replica; archive cold partitions.
-- **Horizontal scaling** — API is stateless. The only single-instance concern is the LangGraph in-process `MemorySaver` checkpointer and APScheduler; in production use the **Postgres LangGraph checkpointer** and a single scheduler leader so any replica can resume a paused workflow.
+- **Horizontal scaling** — API is stateless. Run state is checkpointed to PostgreSQL by the **LangGraph Postgres checkpointer** (`WORKFLOW_CHECKPOINTER=auto`), so any replica can serve a paused workflow's review after a restart. Remaining single-instance concerns: APScheduler (run one scheduler leader) and background run execution (send workflow *start/resume* to one replica).
 - **Long-running workflows** — execution belongs in a background worker pool; the API only triggers and resumes. Human-review pauses are durable in Postgres, so they survive restarts.

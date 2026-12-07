@@ -16,7 +16,7 @@ from app.schemas.workflow import (
     WorkflowStateResponse,
     WorkflowStatusResponse,
 )
-from app.workflows.service import WorkflowService, get_workflow_service
+from app.workflows.service import WorkflowConflictError, WorkflowService, get_workflow_service
 
 router = APIRouter(tags=["workflows"], dependencies=[Depends(require_reviewer)])
 
@@ -59,11 +59,33 @@ async def submit_review(
     payload: ReviewRequest,
     service: WorkflowService = Depends(get_workflow_service),
 ) -> WorkflowStatusResponse:
-    result = await service.submit_review(
-        workflow_run_id,
-        payload.approval_status.value,
-        [item.model_dump() for item in payload.feedback_items],
-    )
+    try:
+        result = await service.submit_review(
+            workflow_run_id,
+            payload.approval_status.value,
+            [item.model_dump() for item in payload.feedback_items],
+        )
+    except WorkflowConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Workflow run not found.")
+    return WorkflowStatusResponse(**result)
+
+
+@router.post(
+    "/{workflow_run_id}/resume",
+    response_model=WorkflowStatusResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def resume_workflow(
+    workflow_run_id: str,
+    service: WorkflowService = Depends(get_workflow_service),
+) -> WorkflowStatusResponse:
+    """Resume an ``interrupted`` run (process stopped mid-pipeline) from its last checkpoint."""
+    try:
+        result = await service.resume_interrupted(workflow_run_id)
+    except WorkflowConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Workflow run not found.")
     return WorkflowStatusResponse(**result)

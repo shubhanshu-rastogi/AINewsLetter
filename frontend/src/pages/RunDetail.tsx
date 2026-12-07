@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ApiError, Newsletters, WorkflowStatus, Workflows } from "../api";
 // Newsletters.htmlUrl provides the shareable web-page link.
+import { PublicationLinks } from "../components/Publications";
 import { ProgressBar, RunBadge, Stepper } from "../components/RunState";
 import DraftPreview from "../components/DraftPreview";
 
@@ -54,6 +55,18 @@ export default function RunDetail() {
     };
   }, [poll]);
 
+  // Restart polling after an action that makes the run live again.
+  async function repoll() {
+    const s = await poll();
+    if (s && LIVE_STATES.has(s.run_state)) {
+      if (timer.current) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(async function tick() {
+        const n = await poll();
+        if (n && LIVE_STATES.has(n.run_state)) timer.current = window.setTimeout(tick, POLL_MS);
+      }, POLL_MS);
+    }
+  }
+
   async function review(decision: string) {
     setSubmitting(true);
     setError(null);
@@ -61,16 +74,22 @@ export default function RunDetail() {
       await Workflows.review(id, decision, decision === "feedback_required" ? feedback : undefined);
       setShowFeedback(false);
       setFeedback("");
-      // Resume polling for the post-review progress.
-      const s = await poll();
-      if (s && LIVE_STATES.has(s.run_state)) {
-        timer.current = window.setTimeout(async function tick() {
-          const n = await poll();
-          if (n && LIVE_STATES.has(n.run_state)) timer.current = window.setTimeout(tick, POLL_MS);
-        }, POLL_MS);
-      }
+      await repoll(); // post-review progress
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Review failed");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function resume() {
+    setSubmitting(true);
+    setError(null);
+    try {
+      await Workflows.resume(id);
+      await repoll();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Resume failed");
     } finally {
       setSubmitting(false);
     }
@@ -85,6 +104,7 @@ export default function RunDetail() {
   }
 
   const awaiting = status.run_state === "awaiting_review";
+  const interrupted = status.run_state === "interrupted";
   const terminal = ["completed", "rejected", "failed"].includes(status.run_state);
 
   return (
@@ -123,6 +143,20 @@ export default function RunDetail() {
               {e}
             </div>
           ))}
+        </div>
+      )}
+
+      {interrupted && (
+        <div className="card">
+          <h2>Run interrupted</h2>
+          <p className="muted">
+            The backend stopped (restart, deploy or crash) while this run was in progress. Its progress was saved
+            after every completed stage, so it can continue from where it stopped. The interrupted stage is re-run
+            from its start, and channels that were already published are never posted again.
+          </p>
+          <button className="btn btn-primary" disabled={submitting} onClick={resume}>
+            {submitting ? <span className="spin" /> : "↻ Resume run"}
+          </button>
         </div>
       )}
 
@@ -180,6 +214,14 @@ export default function RunDetail() {
             <dd className="muted">{status.approval_status ?? "—"}</dd>
             <dt>Publish status</dt>
             <dd className="muted">{status.publish_status ?? "—"}</dd>
+            {status.publications.length > 0 && (
+              <>
+                <dt>Published to</dt>
+                <dd>
+                  <PublicationLinks pubs={status.publications} />
+                </dd>
+              </>
+            )}
           </dl>
         </div>
       )}

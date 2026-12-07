@@ -30,13 +30,13 @@ def _citation(cit: dict | None) -> str:
 
 
 def _story(s: dict) -> str:
-    parts = [f'<h3>{_esc(s.get("headline"))}</h3>']
+    parts = [f"<h3>{_esc(s.get('headline'))}</h3>"]
     if s.get("what_happened"):
-        parts.append(f'<p>{_esc(s["what_happened"])}</p>')
+        parts.append(f"<p>{_esc(s['what_happened'])}</p>")
     if s.get("why_it_matters"):
-        parts.append(f'<p><strong>Why it matters.</strong> {_esc(s["why_it_matters"])}</p>')
+        parts.append(f"<p><strong>Why it matters.</strong> {_esc(s['why_it_matters'])}</p>")
     if s.get("testing_implications"):
-        parts.append(f'<p><strong>Testing implications.</strong> {_esc(s["testing_implications"])}</p>')
+        parts.append(f"<p><strong>Testing implications.</strong> {_esc(s['testing_implications'])}</p>")
     if s.get("key_takeaway"):
         parts.append(f'<p class="takeaway">{_esc(s["key_takeaway"])}</p>')
     parts.append(_citation(s.get("citation")))
@@ -44,9 +44,9 @@ def _story(s: dict) -> str:
 
 
 def _tool(t: dict) -> str:
-    parts = [f'<h3>{_esc(t.get("name"))}</h3>']
+    parts = [f"<h3>{_esc(t.get('name'))}</h3>"]
     if t.get("what_it_does"):
-        parts.append(f'<p>{_esc(t["what_it_does"])}</p>')
+        parts.append(f"<p>{_esc(t['what_it_does'])}</p>")
     cases = t.get("use_cases") or []
     if cases:
         items = "".join(f"<li>{_esc(c)}</li>" for c in cases)
@@ -72,11 +72,11 @@ def _insight_block(title: str, d: dict | None, fields: list[tuple[str, str]]) ->
 
 
 def _trend(t: dict) -> str:
-    parts = [f'<h3>{_esc(t.get("signal"))}</h3>']
+    parts = [f"<h3>{_esc(t.get('signal'))}</h3>"]
     if t.get("evidence"):
-        parts.append(f'<p>{_esc(t["evidence"])}</p>')
+        parts.append(f"<p>{_esc(t['evidence'])}</p>")
     if t.get("prediction"):
-        parts.append(f'<p><strong>Prediction.</strong> {_esc(t["prediction"])}</p>')
+        parts.append(f"<p><strong>Prediction.</strong> {_esc(t['prediction'])}</p>")
     return f'<article class="story">{"".join(parts)}</article>'
 
 

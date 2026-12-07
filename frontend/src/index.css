@@ -79,6 +79,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .badge-completed { color: var(--green); border-color: #1c4a39; }
 .badge-rejected { color: var(--text-dim); }
 .badge-failed { color: var(--red); border-color: #5a2424; }
+.badge-interrupted { color: #fb923c; border-color: #5a3410; }
 .badge-pending { color: var(--text-faint); }
 
 /* Progress bar */
@@ -86,6 +87,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .progress-fill { height: 100%; background: var(--accent); transition: width 0.5s ease; }
 .progress-fill.done { background: var(--green); }
 .progress-fill.failed { background: var(--red); }
+.progress-fill.interrupted { background: #fb923c; }
 .progress-meta { display: flex; justify-content: space-between; margin-bottom: 8px; color: var(--text-dim); font-size: 13px; }
 
 /* Stepper */
@@ -98,6 +100,8 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .step.done .step-icon { background: var(--green); border-color: var(--green); color: #06281d; }
 .step.active .step-icon { border-color: var(--accent); color: var(--accent); animation: pulse 1.3s infinite; }
 .step.failed .step-icon { background: var(--red); border-color: var(--red); color: #2a0a0a; }
+.step.interrupted .step-icon { border-color: #fb923c; color: #fb923c; }
+.step.interrupted .step-label { color: var(--text); }
 .step-label { color: var(--text-dim); }
 .step.done .step-label, .step.active .step-label { color: var(--text); }
 .step.active .step-label { font-weight: 600; }
@@ -138,3 +142,14 @@ textarea { resize: vertical; min-height: 80px; }
 .kv dt { color: var(--text-faint); }
 .spin { width: 16px; height: 16px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; display: inline-block; animation: rot 0.7s linear infinite; }
 @keyframes rot { to { transform: rotate(360deg); } }
+
+/* Publication chips (History + run detail) */
+.pub-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pub-chip {
+  display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; padding: 2px 9px;
+  border-radius: 999px; border: 1px solid var(--border); white-space: nowrap;
+}
+.pub-live { color: var(--green); border-color: #1c4a39; }
+.pub-live:hover { text-decoration: none; background: #10241d; }
+.pub-sim { color: var(--text-faint); }
+.pub-failed { color: var(--red); border-color: #5a2424; }

@@ -191,7 +191,12 @@ the platform — no `curl` required. It lets you:
   (feedback regenerates the draft), or reject.
 - **Browse history** of every run and its outcome, with a one-click link to each
   issue's **shareable web page** (`GET /api/newsletters/{id}/html`) — works even
-  in offline/simulated mode.
+  in offline/simulated mode — plus **where it was published**: live
+  **Beehiiv ↗ / LinkedIn ↗** links once real publishing is on (otherwise
+  *simulated* / *prepared* chips).
+- **Survive restarts** — run state is checkpointed to PostgreSQL after every
+  stage. A run waiting for review is still reviewable after a restart; a run cut
+  off mid-pipeline shows as **Interrupted** with a **↻ Resume run** button.
 - **Set API keys, models, and feature flags from the UI** (Settings) — secrets
   are encrypted at rest in the database, so you never touch `.env` to go live.
 
@@ -216,7 +221,11 @@ The dev server proxies API calls to the backend on `:8000`. If
 4. Watch the **progress bar + stage stepper** advance through each agent.
 5. When it pauses at **Human review**, choose **Approve & publish**, **Request
    changes** (type feedback → it regenerates), or **Reject**.
-6. Find past runs under **History**, each with an **Open ↗** link to its web page.
+6. Find past runs under **History**, each with an **Open ↗** link to its web page
+   and a **Published** column (Beehiiv ↗ / LinkedIn ↗ when real publishing is on).
+7. If the backend restarted while a run was in progress, that run shows as
+   **Interrupted** — open it and click **↻ Resume run** to continue from the last
+   completed stage.
 
 ## Using the platform — end-to-end walkthrough (API)
 
@@ -245,9 +254,11 @@ immediately so you can watch progress:
 
 ### 2. Watch progress / inspect the draft
 
-Poll the status endpoint — it reports the live stage, a progress percentage, and
-a per-stage stepper. `run_state` moves `running → awaiting_review → completed`
-(or `rejected` / `failed`).
+Poll the status endpoint — it reports the live stage, a progress percentage, a
+per-stage stepper, and (after publishing) a `publications` list with each
+channel's status and public `url`. `run_state` moves
+`running → awaiting_review → completed` (or `rejected` / `failed`), or
+`interrupted` if the backend stopped mid-run (see below).
 
 ```bash
 curl http://localhost:8000/api/workflows/{workflow_run_id}/status
@@ -284,12 +295,30 @@ curl -X POST http://localhost:8000/api/workflows/{workflow_run_id}/review \
       }'
 ```
 
+### Resume an interrupted run
+
+Run state is checkpointed after every stage (PostgreSQL by default — see
+`WORKFLOW_CHECKPOINTER`). If the API process stops while a run is executing
+(restart, deploy, crash), the run's status becomes `interrupted`. Resume it from
+its last completed stage:
+
+```bash
+curl -X POST http://localhost:8000/api/workflows/{workflow_run_id}/resume   # 202; then poll /status
+```
+
+The interrupted stage re-runs from its start. Publishing is idempotent per
+channel, so a resumed (or retried) run never posts to the same channel twice.
+Runs paused at human review don't need resuming — just submit the review, even
+after a restart. Resuming a run that's running / paused / finished returns `409`.
+
 ### 4. Publishing
 
 When approved (and `ENABLE_REAL_PUBLISHING` is **off**), publishing is
 **simulated** — records are written but no external calls happen. Turn it on and
-set the provider keys/IDs to publish for real. You can also drive publishing
-directly:
+set the provider keys/IDs to publish for real. With real publishing, the public
+post URLs are captured and shown in **History** / run status: Beehiiv's
+`web_url` for the post, and `https://www.linkedin.com/feed/update/<urn>/` for the
+LinkedIn post. You can also drive publishing directly:
 
 ```bash
 curl -X POST http://localhost:8000/api/publish/{newsletter_id}             # all channels
@@ -367,6 +396,9 @@ Which LLM provider is used is controlled by `LLM_PROVIDER` (`anthropic` |
 | `ENABLE_METRICS` | `true` | Expose Prometheus `/metrics` |
 | `ENABLE_TRACING` / `OTEL_EXPORTER_OTLP_ENDPOINT` | `false` / — | OpenTelemetry tracing |
 | `VISUAL_STORAGE_ROOT` | `storage` | Where generated images are written |
+| `WORKFLOW_CHECKPOINTER` | `auto` | Where run state is checkpointed: `auto` (PostgreSQL when the DB is Postgres, a SQLite file for SQLite dev, else memory), `postgres`, `sqlite`, or `memory` (runs don't survive restarts). In `auto`, if the store can't be opened the API logs `workflow_checkpointer_fallback` and uses memory; an explicit mode fails startup instead. |
+| `WORKFLOW_CHECKPOINT_SQLITE_PATH` | `storage/workflow_checkpoints.sqlite` | Checkpoint file for the `sqlite` mode |
+| `WORKFLOW_CHECKPOINT_POOL_SIZE` | `5` | Max PostgreSQL connections used by the checkpointer |
 
 ### What production additionally enforces
 
@@ -387,7 +419,7 @@ publishing is on, and `REDIS_URL` when Redis is on.
 |---|---|
 | `/api/auth` | `config` (public), `login`, `verify` — single admin-token auth |
 | `/api/settings` 🔒 | Read/update UI-managed config (keys, models, flags) |
-| `/api/workflows` 🔒 | List runs, start (background), status + live progress, submit review |
+| `/api/workflows` 🔒 | List runs (+ publication links), start (background), status + live progress, submit review, resume an interrupted run |
 | `/api/sources` | Curated source registry |
 | `/api/articles` | Collected & scored articles |
 | `/api/facts` | Fact-check results |
@@ -464,4 +496,7 @@ gate. See [`backend/docs/cicd.md`](backend/docs/cicd.md).
 | Publishing "succeeds" but nothing is sent | `ENABLE_REAL_PUBLISHING` is off (default) — publishing is simulated. |
 | Images look generic/templated | `ENABLE_AI_IMAGES` is off — covers are rendered programmatically. |
 | Workflow stuck at `human_review` | By design — submit a review to resume (step 3 above). |
+| Run shows **Interrupted** | The API process stopped mid-run. Click **↻ Resume run** (or `POST /api/workflows/{id}/resume`). |
+| Runs vanish / reset after a restart | The checkpointer fell back to memory — check the startup log for `workflow_checkpointer_fallback` (DB unreachable) and the `checkpointer` field in `/api/workflows/{id}/status`. |
+| History shows "Beehiiv · simulated", no link | Real publishing is off, so there's no public post. Turn on `ENABLE_REAL_PUBLISHING` and set the keys. |
 | Duplicate weekly runs | Scheduler is enabled on more than one replica — run it on a single leader. |

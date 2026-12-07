@@ -3,6 +3,7 @@ import { RunState, Stage } from "../api";
 const LABELS: Record<string, string> = {
   running: "Running",
   awaiting_review: "Awaiting review",
+  interrupted: "Interrupted",
   completed: "Completed",
   rejected: "Rejected",
   failed: "Failed",
@@ -15,7 +16,8 @@ export function RunBadge({ state }: { state: RunState | null | undefined }) {
 }
 
 export function ProgressBar({ percent, state }: { percent: number; state: RunState | null | undefined }) {
-  const cls = state === "completed" ? "done" : state === "failed" ? "failed" : "";
+  const cls =
+    state === "completed" ? "done" : state === "failed" ? "failed" : state === "interrupted" ? "interrupted" : "";
   return (
     <div className="progress">
       <div className={`progress-fill ${cls}`} style={{ width: `${Math.max(2, percent)}%` }} />
@@ -29,7 +31,7 @@ export function Stepper({ stages }: { stages: Stage[] }) {
       {stages.map((s, i) => (
         <div key={s.key} className={`step ${s.state}`}>
           <span className="step-icon">
-            {s.state === "done" ? "✓" : s.state === "failed" ? "!" : i + 1}
+            {s.state === "done" ? "✓" : s.state === "failed" ? "!" : s.state === "interrupted" ? "‖" : i + 1}
           </span>
           <span className="step-label">{s.label}</span>
         </div>

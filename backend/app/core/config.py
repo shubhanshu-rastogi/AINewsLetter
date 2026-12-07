@@ -162,6 +162,17 @@ class Settings(BaseSettings):
     DB_STATEMENT_TIMEOUT_MS: int = 30_000
     DB_SLOW_QUERY_MS: float = 500.0
 
+    # Workflow checkpointer (where paused / in-flight run state is persisted)
+    #   auto     -> postgres when DATABASE_URL is PostgreSQL, sqlite when it is
+    #               a SQLite file, else memory. Falls back to memory (logged) if
+    #               the durable store can't be opened.
+    #   postgres -> LangGraph AsyncPostgresSaver on the app database (required)
+    #   sqlite   -> LangGraph AsyncSqliteSaver at WORKFLOW_CHECKPOINT_SQLITE_PATH
+    #   memory   -> in-process only; runs do NOT survive a restart
+    WORKFLOW_CHECKPOINTER: str = "auto"
+    WORKFLOW_CHECKPOINT_SQLITE_PATH: str = "storage/workflow_checkpoints.sqlite"
+    WORKFLOW_CHECKPOINT_POOL_SIZE: int = 5
+
     # ------------------------------------------------------------------ #
     # Derived values
     # ------------------------------------------------------------------ #

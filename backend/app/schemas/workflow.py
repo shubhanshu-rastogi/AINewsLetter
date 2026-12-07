@@ -35,7 +35,19 @@ class WorkflowStartResponse(BaseModel):
 class StageView(BaseModel):
     key: str
     label: str
-    state: str  # pending | active | done | failed
+    state: str  # pending | active | done | failed | interrupted
+
+
+class PublicationView(BaseModel):
+    """Where an issue was published, with its public URL when known."""
+
+    channel: str | None = None
+    status: str | None = None  # published | failed | retrying | pending
+    url: str | None = None  # Beehiiv web_url / LinkedIn post URL (real publishing only)
+    simulated: bool = False
+    external_id: str | None = None
+    published_at: str | None = None
+    error: str | None = None
 
 
 class WorkflowStatusResponse(BaseModel):
@@ -52,6 +64,8 @@ class WorkflowStatusResponse(BaseModel):
     progress_percent: int = 0
     current_stage: str | None = None
     stages: list[StageView] = []
+    publications: list[PublicationView] = []
+    checkpointer: str | None = None  # postgres | sqlite | memory
 
 
 class ReviewRequest(BaseModel):
@@ -71,6 +85,7 @@ class WorkflowRunListItem(BaseModel):
     title: str | None = None
     newsletter_status: str | None = None
     run_state: str | None = None
+    publications: list[PublicationView] = []
     created_at: str | None = None
     started_at: str | None = None
     finished_at: str | None = None

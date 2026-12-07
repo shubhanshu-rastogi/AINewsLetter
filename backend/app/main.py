@@ -61,6 +61,12 @@ async def lifespan(_: FastAPI):
     except Exception as exc:  # pragma: no cover - never block startup on config load
         logger.warning("runtime_config_load_failed", error=str(exc))
 
+    # Open the durable workflow checkpointer (Postgres/SQLite) so paused and
+    # interrupted runs survive restarts.
+    from app.workflows.service import init_workflow_service, shutdown_workflow_service
+
+    await init_workflow_service()
+
     if settings.ENABLE_SCHEDULER:
         from app.agents.source_collection.scheduler import scheduler
 
@@ -71,6 +77,7 @@ async def lifespan(_: FastAPI):
         from app.agents.source_collection.scheduler import scheduler
 
         scheduler.shutdown()
+    await shutdown_workflow_service()
     await dispose_engine()
     logger.info("application_shutdown")
 

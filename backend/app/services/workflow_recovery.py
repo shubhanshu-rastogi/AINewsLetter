@@ -14,7 +14,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
@@ -84,8 +84,18 @@ class WorkflowRecoveryService:
         return {"recovered": recovered, "abandoned": abandoned, "processed": len(targets)}
 
     async def recover_stuck_workflows(self) -> int:
-        """Mark long-running (interrupted) workflow runs as failed."""
+        """Mark long-running (interrupted) workflow runs as failed.
+
+        Runs paused for human review are *not* stuck — a reviewer may take days
+        — so runs whose newsletter has a pending review session are skipped.
+        (With a durable checkpointer, an interrupted run marked failed here can
+        still be resumed via ``POST /api/workflows/{id}/resume``.)
+        """
         cutoff = datetime.now(timezone.utc) - STUCK_AFTER
+        awaiting_review = exists().where(
+            ReviewSession.newsletter_id == WorkflowRun.newsletter_id,
+            ReviewSession.review_state == ReviewState.PENDING.value,
+        )
         async with self.session_factory() as session:
             result = await session.execute(
                 update(WorkflowRun)
@@ -93,6 +103,7 @@ class WorkflowRecoveryService:
                     WorkflowRun.workflow_status == ExecutionStatus.RUNNING,
                     WorkflowRun.started_at.is_not(None),
                     WorkflowRun.started_at < cutoff,
+                    ~awaiting_review,
                 )
                 .values(workflow_status=ExecutionStatus.FAILED, finished_at=datetime.now(timezone.utc))
             )

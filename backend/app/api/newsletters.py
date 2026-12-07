@@ -82,9 +82,7 @@ async def regenerate(newsletter_id: uuid.UUID, payload: RegenerateRequest) -> di
 
 
 @router.get("/{newsletter_id}/html", response_class=HTMLResponse)
-async def newsletter_html(
-    newsletter_id: uuid.UUID, session: AsyncSession = Depends(get_session)
-) -> HTMLResponse:
+async def newsletter_html(newsletter_id: uuid.UUID, session: AsyncSession = Depends(get_session)) -> HTMLResponse:
     """Render this issue as a self-contained, shareable HTML web page."""
     nl = await session.get(Newsletter, newsletter_id)
     if nl is None:

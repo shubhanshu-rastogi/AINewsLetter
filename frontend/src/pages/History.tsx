@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError, Newsletters, RunListItem, Workflows } from "../api";
+import { PublicationLinks } from "../components/Publications";
 import { RunBadge } from "../components/RunState";
 
 export default function History() {
@@ -50,6 +51,7 @@ export default function History() {
                 <th>Created</th>
                 <th>Finished</th>
                 <th>Web page</th>
+                <th>Published</th>
                 <th />
               </tr>
             </thead>
@@ -72,6 +74,9 @@ export default function History() {
                     ) : (
                       <span className="faint">—</span>
                     )}
+                  </td>
+                  <td>
+                    <PublicationLinks pubs={r.publications} />
                   </td>
                   <td>
                     <button className="btn btn-ghost btn-sm" onClick={() => nav(`/runs/${r.workflow_run_id}`)}>

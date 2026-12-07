@@ -61,13 +61,32 @@ export const api = {
 };
 
 // ---- Types ----
-export type StageState = "pending" | "active" | "done" | "failed";
+export type StageState = "pending" | "active" | "done" | "failed" | "interrupted";
 export interface Stage {
   key: string;
   label: string;
   state: StageState;
 }
-export type RunState = "running" | "awaiting_review" | "completed" | "rejected" | "failed" | "pending";
+export type RunState =
+  | "running"
+  | "awaiting_review"
+  | "interrupted"
+  | "completed"
+  | "rejected"
+  | "failed"
+  | "pending";
+
+// Where an issue was published. `url` is the public post (Beehiiv web page /
+// LinkedIn post) and is only set when real publishing is enabled.
+export interface Publication {
+  channel: "beehiiv" | "linkedin" | "email" | string | null;
+  status: string | null; // published | failed | retrying | pending
+  url: string | null;
+  simulated: boolean;
+  external_id: string | null;
+  published_at: string | null;
+  error: string | null;
+}
 
 export interface WorkflowStatus {
   workflow_run_id: string;
@@ -83,6 +102,8 @@ export interface WorkflowStatus {
   progress_percent: number;
   current_stage: string | null;
   stages: Stage[];
+  publications: Publication[];
+  checkpointer: string | null; // postgres | sqlite | memory
 }
 
 export interface StartResponse {
@@ -100,6 +121,7 @@ export interface RunListItem {
   title: string | null;
   newsletter_status: string | null;
   run_state: RunState | null;
+  publications: Publication[];
   created_at: string | null;
   started_at: string | null;
   finished_at: string | null;
@@ -136,6 +158,8 @@ export const Workflows = {
   list: () => api.get<RunListItem[]>("/api/workflows"),
   start: () => api.post<StartResponse>("/api/workflows/newsletter/start"),
   status: (id: string) => api.get<WorkflowStatus>(`/api/workflows/${id}/status`),
+  // Continue an interrupted run (backend restarted mid-pipeline) from its last checkpoint.
+  resume: (id: string) => api.post<WorkflowStatus>(`/api/workflows/${id}/resume`),
   state: (id: string) => api.get<{ state: Record<string, unknown> }>(`/api/workflows/${id}/state`),
   review: (id: string, approval_status: string, feedback_text?: string) =>
     api.post<WorkflowStatus>(`/api/workflows/${id}/review`, {

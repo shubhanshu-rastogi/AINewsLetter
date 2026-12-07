@@ -29,9 +29,7 @@ def _engine_kwargs() -> dict:
     }
     # Per-statement timeout (PostgreSQL/asyncpg only) to bound runaway queries.
     if settings.DATABASE_URL.startswith("postgresql"):
-        kwargs["connect_args"] = {
-            "server_settings": {"statement_timeout": str(settings.DB_STATEMENT_TIMEOUT_MS)}
-        }
+        kwargs["connect_args"] = {"server_settings": {"statement_timeout": str(settings.DB_STATEMENT_TIMEOUT_MS)}}
     return kwargs
 
 
@@ -54,6 +52,7 @@ def _after_cursor_execute(conn, cursor, statement, parameters, context, executem
     elapsed_ms = (time.perf_counter() - start_stack.pop()) * 1000
     if elapsed_ms > settings.DB_SLOW_QUERY_MS:
         logger.warning("slow_query", duration_ms=round(elapsed_ms, 1), statement=statement[:200])
+
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,

@@ -35,7 +35,7 @@ flowchart TB
     subgraph API["FastAPI — REST API"]
       A1["/api/auth — config / login / verify"]
       A2["/api/settings — read / update config"]
-      A3["/api/workflows — start, status, list, review"]
+      A3["/api/workflows — start, status, list, review, resume"]
       A4["/api/newsletters — drafts + {id}/html"]
       A5["/api/publish · /api/subscribers · /health · /metrics"]
     end
@@ -44,8 +44,9 @@ flowchart TB
     RC <-->|"encrypted secrets"| SS[("system_settings")]
     RC -. applies at runtime .-> CFG[live settings]
 
-    A3 --> WS["workflow service<br/>background runs + progress<br/>MemorySaver checkpointer"]
+    A3 --> WS["workflow service<br/>background runs + progress"]
     WS --> GRAPH["LangGraph — 12 agents"]
+    GRAPH <-->|"state after every stage"| CP[("checkpoints<br/>LangGraph Postgres saver")]
     UI2 -. polls /status .-> A3
 
     GRAPH --> DB[("PostgreSQL")]
@@ -70,6 +71,15 @@ flowchart TB
   save and on startup, so agents pick up keys/flags without an `.env` edit.
 - Each issue has a self-contained HTML page at `/api/newsletters/{id}/html`
   (public), rendered from the stored draft — works even in simulated mode.
+- Run state is checkpointed to PostgreSQL after every stage
+  ([`checkpointer.py`](../app/workflows/checkpointer.py); `WORKFLOW_CHECKPOINTER`).
+  After a restart a paused run can still be reviewed, and a run cut off
+  mid-pipeline reports `run_state=interrupted` and resumes from its last
+  completed stage via `POST /api/workflows/{id}/resume`.
+- Status and history include each issue's `publications` (channel, status,
+  public URL). Real publishing captures Beehiiv's `web_url` and the LinkedIn
+  post URL; publishing is idempotent per channel, so a resume or retry never
+  double-posts.
 
 ## How the agents connect
 
@@ -124,8 +134,8 @@ flowchart TD
 
 ## How data flows through the system
 
-State is persisted in PostgreSQL between steps (the LangGraph checkpointer keeps
-run state; the agents read/write domain tables). Generated image files are
+State is persisted in PostgreSQL between steps (the LangGraph Postgres
+checkpointer keeps run state; the agents read/write domain tables). Generated image files are
 written to local storage; publishing writes records and analytics back to the
 database.
 
@@ -150,7 +160,7 @@ flowchart LR
     PUBA --> BEE[Beehiiv]
     PUBA --> LNK[LinkedIn]
     PUBA --> EML[email package]
-    PUBA -->|publication records + analytics| DB
+    PUBA -->|"publication records (+ public URLs) + analytics"| DB
 ```
 
 When `ENABLE_REAL_PUBLISHING` is off (default), the Beehiiv / LinkedIn / email

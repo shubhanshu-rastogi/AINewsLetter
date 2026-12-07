@@ -14,8 +14,13 @@ alembic>=1.14,<2.0
 # ---- Logging ----
 structlog>=24.4
 
-# ---- Workflow engine (foundation only; no graph logic yet) ----
+# ---- Workflow engine ----
 langgraph>=0.2
+# Durable checkpointers: paused / interrupted runs survive restarts.
+langgraph-checkpoint-postgres>=3.0
+langgraph-checkpoint-sqlite>=3.0
+psycopg[binary]>=3.2
+psycopg-pool>=3.2
 
 # ---- LLM SDKs (installed for the foundation; not used yet) ----
 openai>=1.55

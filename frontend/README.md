@@ -11,7 +11,12 @@ newsletter platform. It talks to the FastAPI backend over REST.
 - **Review & decide** when a run pauses: approve & publish, request changes
   (with feedback that regenerates the draft), or reject.
 - **Browse history** of every run and its outcome, with an "Open ↗" link to each
-  issue's self-hosted **web page** (rendered HTML, shareable).
+  issue's self-hosted **web page** (rendered HTML, shareable) and a **Published**
+  column: live **Beehiiv ↗ / LinkedIn ↗** links when real publishing is on,
+  otherwise *simulated* / *prepared* chips (hover for why).
+- **Resume interrupted runs** — if the backend restarted mid-run, the run shows
+  as **Interrupted** with a **↻ Resume run** button that continues from the last
+  completed stage.
 - **Manage configuration** from the UI (Settings): API keys (OpenAI / Anthropic /
   Beehiiv / LinkedIn / Notion), model names, and feature flags. Secrets are
   encrypted at rest by the backend and never shown again.
@@ -49,7 +54,10 @@ npm run preview             # serve the built app locally
    progress bar and stage stepper.
 5. When it pauses at **Human review**, **Approve & publish**, **Request changes**
    (with feedback), or **Reject**.
-6. See all runs under **History**, each with an **Open ↗** link to its web page.
+6. See all runs under **History**, each with an **Open ↗** link to its web page
+   and its publication links.
+7. A run marked **Interrupted** (backend restarted mid-run): open it and click
+   **↻ Resume run**.
 
 ## Auth
 
@@ -73,6 +81,7 @@ src/
 ├── App.tsx             # routing + sidebar layout
 ├── components/
 │   ├── RunState.tsx    # status badge, progress bar, stage stepper
+│   ├── Publications.tsx# per-channel published links / status chips
 │   └── DraftPreview.tsx# renders the generated newsletter content
 └── pages/
     ├── Login.tsx
