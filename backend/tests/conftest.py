@@ -36,6 +36,11 @@ settings.ENABLE_RATE_LIMIT = False
 # Tests inject their own checkpointer; keep the app-level one in memory so the
 # lifespan never tries to reach PostgreSQL.
 settings.WORKFLOW_CHECKPOINTER = "memory"
+# Never let tests reach a developer's real database (where UI-saved API keys
+# and feature flags live and would be loaded by the app lifespan): the app's
+# default engine points at a throwaway SQLite file. Tests that need data use
+# their own fixtures.
+settings.DATABASE_URL_OVERRIDE = f"sqlite+aiosqlite:///{_tempfile.mkdtemp(prefix='ainl-db-')}/default.db"
 
 from app.db.base import Base  # noqa: E402
 from app.main import app  # noqa: E402

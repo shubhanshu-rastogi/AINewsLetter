@@ -223,13 +223,61 @@ The dev server proxies API calls to the backend on `:8000`. If
    curated source list.
 3. Click **➕ Trigger new issue**. You're taken to the live **run detail** view.
 4. Watch the **progress bar + stage stepper** advance through each agent.
-5. When it pauses at **Human review**, choose **Approve & publish**, **Request
+5. When it pauses at **Human review**, review the draft, the **AI draft** card
+   and the **Visuals** card (below), then choose **Approve & publish**, **Request
    changes** (type feedback → it regenerates), or **Reject**.
 6. Find past runs under **History**, each with an **Open ↗** link to its web page
    and a **Published** column (Beehiiv ↗ / LinkedIn ↗ when real publishing is on).
 7. If the backend restarted while a run was in progress, that run shows as
    **Interrupted** — open it and click **↻ Resume run** to continue from the last
    completed stage.
+
+### AI writing — with an API key, a free/local model, or your own chat app
+
+With **AI writes the newsletter** on (Settings), the configured model writes
+every section — top stories, tools, testing, enterprise, research, benchmark,
+trends, executive summary and takeaways — from the collected sources. Links,
+sources and confidence always come from the collected articles; the model only
+writes the prose and can't invent a URL. **Request changes** feedback is applied
+by the model too. If the model fails (bad key, refusal, network), the run keeps
+the template draft and logs `ai_writing_failed_using_template`.
+
+| Option | Settings | Cost |
+|---|---|---|
+| Claude (Anthropic API) | provider `anthropic`, model `claude-opus-5-5` (best) / `claude-sonnet-5-5` / `claude-haiku-5-5` (cheapest), Anthropic key | pay per use |
+| ChatGPT models (OpenAI API) | provider `openai`, an OpenAI model ID, OpenAI key | pay per use |
+| Google Gemini (free tier) | provider `openai`, base URL `https://generativelanguage.googleapis.com/v1beta/openai/`, a Gemini model ID, Gemini key from Google AI Studio | free tier (rate-limited) |
+| Local model (Ollama) | provider `openai`, base URL `http://localhost:11434/v1`, e.g. `llama3.1`, no key | free, runs on your Mac |
+| **Your own ChatGPT / Claude / Gemini subscription** | none — on a run's review screen click **Use my ChatGPT / Claude / Gemini** → **Copy prompt** → paste into the chat → paste the reply back → **Apply reply** | $0 extra |
+
+A ChatGPT / Claude / Gemini *subscription* doesn't include API access; manual
+mode is the way to use it. On the review screen, **✨ Rewrite with AI** rewrites
+the current draft with the configured model at any time (e.g. after adding a
+key). Each rewrite or import saves a new draft version and re-renders the
+carousel and cards.
+
+> **Which stories make it in.** The fact-checker trusts sources by domain:
+> official sites (openai.com, anthropic.com, Google, Microsoft, AWS, arXiv,
+> InfoQ, …) are *high trust*; other blogs are *medium*. A single-source story
+> from a medium-trust blog scores ~60 ("low confidence") and is left out; a
+> high-trust one scores ~75 and goes in flagged "review required". Stories
+> corroborated by several sources score higher.
+
+### Images
+
+Each issue gets a **cover** (1200×630), a 10-slide **LinkedIn carousel**
+(1080×1080) and summary **cards**, shown in the run's **Visuals** card and served
+at `/static/visuals/…`; the cover also heads the issue's web page.
+
+- **Default:** drawn by code in the brand colours — free, offline.
+- **AI cover:** turn on **AI cover image** (needs an OpenAI key; model
+  `gpt-image-1` by default). It's generated at a size the model supports and
+  cropped to 1200×630.
+- **Your own cover:** **⬆ Upload cover** (PNG/JPEG/WebP, up to 15 MB) — e.g. an
+  image you made in ChatGPT or Gemini. It's center-cropped to 1200×630; the
+  previous cover is kept as a version.
+- **↻ Carousel & cards** re-renders those from the current text and keeps the
+  cover; **↻ New cover** replaces the cover with a freshly generated one.
 
 ## Using the platform — end-to-end walkthrough (API)
 
@@ -388,17 +436,20 @@ feature uses the deterministic offline path.
 
 | Want this to be "real"? | Set flag → | …and provide these keys |
 |---|---|---|
-| LLM classification | `ENABLE_LLM_CLASSIFICATION=true` | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` |
-| LLM fact-checking | `ENABLE_LLM_FACTCHECK=true` | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` |
-| LLM writing | `ENABLE_LLM_WRITER=true` | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` |
-| LLM feedback processing | `ENABLE_LLM_FEEDBACK=true` | `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` |
-| AI-generated images | `ENABLE_AI_IMAGES=true` | `OPENAI_API_KEY` (model `AI_IMAGE_MODEL`, default `gpt-image-1`) |
+| AI writes the newsletter (+ applies review feedback) | `ENABLE_LLM_WRITER=true` | `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` / `OPENAI_BASE_URL` (Gemini, Ollama) — see *AI writing* above |
+| AI-assisted categorization | `ENABLE_LLM_CLASSIFICATION=true` | same as above |
+| AI cover image | `ENABLE_AI_IMAGES=true` | `OPENAI_API_KEY` (model `AI_IMAGE_MODEL`, default `gpt-image-1`) |
 | Real Beehiiv publishing | `ENABLE_REAL_PUBLISHING=true` | `BEEHIIV_API_KEY` + `BEEHIIV_PUBLICATION_ID` |
 | Real LinkedIn publishing | `ENABLE_REAL_PUBLISHING=true` | `LINKEDIN_CLIENT_ID` + `LINKEDIN_CLIENT_SECRET` + `LINKEDIN_AUTHOR_URN` |
 | Notion review mirror | — | `NOTION_API_KEY` + `NOTION_REVIEW_DATABASE_ID` |
 
-Which LLM provider is used is controlled by `LLM_PROVIDER` (`anthropic` |
-`openai`) and `LLM_MODEL` (default `claude-haiku-4-5-20251001`).
+Which LLM is used is controlled by `LLM_PROVIDER` (`anthropic` | `openai`),
+`LLM_MODEL` (default `claude-opus-5-5`) and, for OpenAI-compatible providers,
+`OPENAI_BASE_URL`. `LLM_MAX_OUTPUT_TOKENS` (16000) bounds one writing call;
+`LLM_SOURCE_CHARS_PER_ARTICLE` (4000) is how much of each source article the
+model sees. (`ENABLE_LLM_FACTCHECK` / `ENABLE_LLM_FEEDBACK` exist in config but
+are not wired to an LLM — fact-checking is rule-based, and feedback is applied
+by the AI writer.)
 
 ### Security / access
 
@@ -452,8 +503,9 @@ publishing is on, and `REDIS_URL` when Redis is on.
 | `/api/sources` | Curated source registry |
 | `/api/articles` | Collected & scored articles |
 | `/api/facts` | Fact-check results |
-| `/api/newsletters` | Newsletter issues & drafts; `{id}/html` = shareable web page |
-| `/api/visuals` | Cover / carousel generation & retrieval |
+| `/api/newsletters` | Newsletter issues & drafts; `{id}/html` = shareable web page; 🔒 `{id}/ai-prompt`, `{id}/ai-draft` (paste a chat-app reply), `{id}/ai-rewrite` |
+| `/api/visuals` | Cover / carousel generation & retrieval; 🔒 `{id}/cover/upload` (raw image body), `{id}/refresh` |
+| `/static/visuals/…` | The generated / uploaded image files |
 | `/api/reviews` | Human review sessions & feedback |
 | `/api/publish` 🔒 | Publishing actions (Beehiiv / LinkedIn / email) |
 | `/api/publications` 🔒 | Publication history & analytics; `retry-queue` (list) + `retry-queue/drain` (retry now) |
@@ -523,7 +575,9 @@ gate. See [`backend/docs/cicd.md`](backend/docs/cicd.md).
 | Can't connect to DB | `POSTGRES_HOST` should be `db` under docker-compose, `localhost` for bare metal; confirm Postgres is up. |
 | `401 Unauthorized` on publish/subscribers | `REVIEW_AUTH_TOKEN` is set — send `Authorization: Bearer <token>`. |
 | Publishing "succeeds" but nothing is sent | `ENABLE_REAL_PUBLISHING` is off (default) — publishing is simulated. |
-| Images look generic/templated | `ENABLE_AI_IMAGES` is off — covers are rendered programmatically. |
+| Images look generic/templated | `ENABLE_AI_IMAGES` is off — covers are drawn by code. Turn on **AI cover image** (OpenAI key) or **⬆ Upload cover** on the run page. |
+| Draft still reads like a template with AI on | The model call failed and the run kept the template — look for `ai_writing_failed_using_template` in the backend log (wrong key/model, or the provider declined). Fix it in Settings, then **✨ Rewrite with AI** on the run page. |
+| Newsletter has few or no stories | Only stories from trusted sources (or corroborated ones) pass fact-checking — see *Which stories make it in* above. |
 | Workflow stuck at `human_review` | By design — submit a review to resume (step 3 above). |
 | Run shows **Interrupted** | The API process stopped mid-run. Click **↻ Resume run** (or `POST /api/workflows/{id}/resume`). |
 | Runs vanish / reset after a restart | The checkpointer fell back to memory — check the startup log for `workflow_checkpointer_fallback` (DB unreachable) and the `checkpointer` field in `/api/workflows/{id}/status`. |

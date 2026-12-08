@@ -83,8 +83,16 @@ class Settings(BaseSettings):
     # Relevance / categorization
     # ------------------------------------------------------------------ #
     ENABLE_LLM_CLASSIFICATION: bool = False
-    LLM_PROVIDER: str = "anthropic"  # anthropic | openai
-    LLM_MODEL: str = "claude-haiku-4-5-20251001"
+    # anthropic -> Claude via the Anthropic SDK
+    # openai    -> any OpenAI-compatible API: OpenAI (ChatGPT models), Google
+    #              Gemini (free tier), or a local Ollama - see OPENAI_BASE_URL
+    LLM_PROVIDER: str = "anthropic"
+    LLM_MODEL: str = "claude-opus-5-5"
+    # Blank = api.openai.com. Gemini: https://generativelanguage.googleapis.com/v1beta/openai/
+    # Ollama: http://localhost:11434/v1 (no API key needed)
+    OPENAI_BASE_URL: str | None = None
+    LLM_MAX_OUTPUT_TOKENS: int = 16_000  # room for adaptive thinking + the full issue JSON
+    LLM_SOURCE_CHARS_PER_ARTICLE: int = 4_000  # source excerpt per article sent to the writer
 
     # ------------------------------------------------------------------ #
     # Fact checking
@@ -100,7 +108,7 @@ class Settings(BaseSettings):
     NEWSLETTER_TAGLINE: str = (
         "Practical AI insights for QA Leaders, Test Managers, Engineering Leaders, and IT Professionals."
     )
-    ENABLE_LLM_WRITER: bool = False
+    ENABLE_LLM_WRITER: bool = False  # on -> the LLM writes every section (citations kept from sources)
     MIN_CONFIDENCE_FOR_PUBLISH: float = 90.0
 
     # ------------------------------------------------------------------ #
@@ -108,7 +116,8 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------ #
     VISUAL_STORAGE_ROOT: str = "storage"
     VISUAL_BASE_URL: str = "/static"  # served root; asset rel paths begin with "visuals/"
-    ENABLE_AI_IMAGES: bool = False  # off -> programmatic cover (no external image API)
+    ENABLE_AI_IMAGES: bool = False  # off -> programmatic cover (no external image API); OpenAI only
+    MAX_COVER_UPLOAD_BYTES: int = 15_000_000  # "Upload cover" limit (raw image body)
     AI_IMAGE_MODEL: str = "gpt-image-1"
 
     # ------------------------------------------------------------------ #

@@ -43,9 +43,13 @@ async def test_check_redis_enabled_but_unavailable(monkeypatch) -> None:
     assert dep.name == "redis" and dep.healthy is False
 
 
-async def test_readiness_structure() -> None:
+async def test_readiness_structure(monkeypatch) -> None:
+    async def db_down() -> bool:  # deterministic: don't depend on a local PostgreSQL
+        return False
+
+    monkeypatch.setattr(health_service, "ping_database", db_down)
     result = await health_service.get_readiness()
-    assert result.ready is False  # no real DB
+    assert result.ready is False
     assert len(result.dependencies) == 4
 
 

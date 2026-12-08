@@ -41,16 +41,51 @@ class Field:
 
 FIELDS: tuple[Field, ...] = (
     # ---- LLM provider ----
-    Field("LLM_PROVIDER", "LLM provider", "select", "LLM", options=("anthropic", "openai")),
-    Field("LLM_MODEL", "LLM model", "string", "LLM", help="e.g. claude-haiku-4-5-20251001"),
+    Field(
+        "LLM_PROVIDER",
+        "LLM provider",
+        "select",
+        "LLM",
+        help="anthropic = Claude. openai = OpenAI (ChatGPT models) or any OpenAI-compatible API "
+        "(Google Gemini, local Ollama) - set the base URL below.",
+        options=("anthropic", "openai"),
+    ),
+    Field(
+        "LLM_MODEL",
+        "LLM model",
+        "string",
+        "LLM",
+        help="Claude: claude-opus-5-5 (best), claude-sonnet-5-5, claude-haiku-5-5 (cheapest). "
+        "OpenAI/Gemini/Ollama: the model ID from that provider.",
+    ),
     Field("ANTHROPIC_API_KEY", "Anthropic API key", "secret", "LLM"),
-    Field("OPENAI_API_KEY", "OpenAI API key", "secret", "LLM"),
+    Field("OPENAI_API_KEY", "OpenAI / Gemini API key", "secret", "LLM", help="Not needed for Ollama."),
+    Field(
+        "OPENAI_BASE_URL",
+        "OpenAI-compatible base URL",
+        "string",
+        "LLM",
+        help="Blank = OpenAI. Gemini: https://generativelanguage.googleapis.com/v1beta/openai/ - "
+        "Ollama: http://localhost:11434/v1",
+    ),
     # ---- AI feature toggles ----
-    Field("ENABLE_LLM_CLASSIFICATION", "Use LLM for classification", "bool", "AI features"),
-    Field("ENABLE_LLM_FACTCHECK", "Use LLM for fact-checking", "bool", "AI features"),
-    Field("ENABLE_LLM_WRITER", "Use LLM for writing", "bool", "AI features"),
-    Field("ENABLE_LLM_FEEDBACK", "Use LLM for feedback", "bool", "AI features"),
-    Field("ENABLE_AI_IMAGES", "Generate AI images", "bool", "AI features"),
+    Field(
+        "ENABLE_LLM_WRITER",
+        "AI writes the newsletter",
+        "bool",
+        "AI features",
+        help="The LLM writes every section from the collected sources (links are kept from the sources, "
+        "never invented) and applies your 'Request changes' feedback. Off = template text.",
+    ),
+    Field("ENABLE_LLM_CLASSIFICATION", "AI-assisted categorization", "bool", "AI features"),
+    Field(
+        "ENABLE_AI_IMAGES",
+        "AI cover image",
+        "bool",
+        "AI features",
+        help="Generates the cover with OpenAI's image API (needs an OpenAI key). Off = branded cover "
+        "drawn by code. You can also upload your own cover on a run's page.",
+    ),
     Field("AI_IMAGE_MODEL", "AI image model", "string", "AI features", help="e.g. gpt-image-1"),
     # ---- Brand ----
     Field("NEWSLETTER_NAME", "Newsletter name", "string", "Brand"),

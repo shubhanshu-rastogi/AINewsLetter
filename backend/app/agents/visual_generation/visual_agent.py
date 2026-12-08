@@ -271,18 +271,31 @@ class VisualGenerationAgent:
         )
         return draft.content if draft and draft.content else {}
 
-    async def generate_all_visuals(self, newsletter_id: str, content: dict | None = None) -> dict[str, Any]:
-        logger.info("visual_generation_started", newsletter_id=newsletter_id)
+    async def generate_all_visuals(
+        self, newsletter_id: str, content: dict | None = None, *, include_cover: bool = True
+    ) -> dict[str, Any]:
+        """(Re)generate the issue's visuals.
+
+        ``include_cover=False`` refreshes only the text-based visuals (carousel
+        + cards) and keeps the existing cover - e.g. an uploaded one.
+        """
+        logger.info("visual_generation_started", newsletter_id=newsletter_id, include_cover=include_cover)
         async with self.session_factory() as session:
             content = await self._load_content(session, newsletter_id, content)
             issue = content.get("cover", {}).get("issue_number")
             nid = uuid.UUID(newsletter_id)
 
-            # Regenerate the full set (idempotent).
-            await session.execute(delete(GeneratedVisual).where(GeneratedVisual.newsletter_id == nid))
+            # Regenerate the set (idempotent).
+            stale = delete(GeneratedVisual).where(GeneratedVisual.newsletter_id == nid)
+            if not include_cover:
+                stale = stale.where(GeneratedVisual.visual_kind != VisualKind.COVER.value)
+            await session.execute(stale)
 
             visuals: list[GeneratedVisual] = []
-            visuals.append(await self.generate_cover_image(session, newsletter_id, content))
+            if include_cover:
+                visuals.append(await self.generate_cover_image(session, newsletter_id, content))
+            elif (cover := await self._cover(session, nid)) is not None:
+                visuals.append(cover)
             visuals.extend(await self.generate_carousel(session, newsletter_id, content, issue))
             for i, story in enumerate(content.get("top_stories", [])[:3]):
                 visuals.append(self.generate_summary_card(session, newsletter_id, story, issue, i))
@@ -316,6 +329,56 @@ class VisualGenerationAgent:
             "total": len(visual_ids),
             "metadata_path": metadata_path,
         }
+
+    @staticmethod
+    async def _cover(session: AsyncSession, nid: uuid.UUID) -> GeneratedVisual | None:
+        return await session.scalar(
+            select(GeneratedVisual).where(
+                GeneratedVisual.newsletter_id == nid,
+                GeneratedVisual.visual_kind == VisualKind.COVER.value,
+            )
+        )
+
+    async def upload_cover(self, newsletter_id: str, data: bytes) -> dict[str, Any]:
+        """Use an uploaded image (e.g. made in ChatGPT / Gemini) as the cover.
+
+        The image is center-cropped to the cover size; the previous cover is
+        kept as a version.
+        """
+        image_generator.validate_upload(data)
+        size = self.brand.dim("newsletter_cover").as_tuple()
+        png = image_generator.fit_to(data, size)
+        # A new file name per upload so browsers never show a cached old cover.
+        filename = f"cover_upload_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}.png"
+        path = self.save_asset(newsletter_id, "cover", filename, png)
+        nid = uuid.UUID(newsletter_id)
+        async with self.session_factory() as session:
+            cover = await self._cover(session, nid)
+            if cover is None:
+                cover = self._record(
+                    session,
+                    nid,
+                    kind=VisualKind.COVER,
+                    title=f"{self.brand.logo_text} cover",
+                    description="Uploaded cover image",
+                    file_path=path,
+                    method=GenerationMethod.UPLOADED,
+                    size=size,
+                )
+            else:
+                session.add(visual_versioning.record_version(cover, reason="cover uploaded"))
+                cover.version += 1
+                cover.file_path = path
+                cover.generation_method = GenerationMethod.UPLOADED.value
+                cover.description = "Uploaded cover image"
+                cover.prompt_used = None
+                cover.width, cover.height = size
+                cover.status = VisualStatus.REGENERATED.value
+            await session.flush()
+            meta = self.create_visual_metadata(cover)
+            await session.commit()
+        logger.info("cover_uploaded", newsletter_id=newsletter_id, bytes=len(png))
+        return meta
 
     async def generate_cover_only(self, newsletter_id: str, content: dict | None = None) -> dict[str, Any]:
         async with self.session_factory() as session:

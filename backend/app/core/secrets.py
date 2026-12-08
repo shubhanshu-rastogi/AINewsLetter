@@ -29,7 +29,8 @@ SECRET_SETTING_NAMES = (
 
 # Heuristics for masking secret-shaped values in free text.
 _TOKEN_PATTERNS = [
-    re.compile(r"(sk-[A-Za-z0-9]{8,})"),  # OpenAI-style keys
+    re.compile(r"(sk-[A-Za-z0-9_\-]{8,})"),  # OpenAI (sk-..., sk-proj-...) and Anthropic (sk-ant-...) keys
+    re.compile(r"(AIza[0-9A-Za-z_\-]{30,})"),  # Google / Gemini API keys
     re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{8,}", re.I),  # bearer tokens
     re.compile(r"(://[^:/@\s]+:)[^@/\s]+(@)"),  # creds in URLs
 ]

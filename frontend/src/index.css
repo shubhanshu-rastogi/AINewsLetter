@@ -154,3 +154,18 @@ textarea { resize: vertical; min-height: 80px; }
 .pub-sim { color: var(--text-faint); }
 .pub-failed { color: var(--red); border-color: #5a2424; }
 .pub-retrying { color: var(--amber); border-color: #5a4710; }
+
+/* Visuals */
+.visual-cover { margin: 0 0 16px; }
+.visual-cover img { width: 100%; max-width: 720px; border-radius: var(--radius-sm); border: 1px solid var(--border); display: block; }
+.visual-cover figcaption { margin-top: 6px; font-size: 12px; }
+.thumb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.thumb { display: flex; flex-direction: column; gap: 4px; color: var(--text-dim); font-size: 11px; text-transform: capitalize; }
+.thumb img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-elev-2); }
+.thumb:hover img { border-color: var(--accent); }
+.thumb:hover { text-decoration: none; color: var(--text); }
+
+/* AI draft */
+.prompt-box { width: 100%; min-height: 140px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.steps { margin: 0 0 12px; padding-left: 20px; }
+.steps li { margin: 3px 0; }

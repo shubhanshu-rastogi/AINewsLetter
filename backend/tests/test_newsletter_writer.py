@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import pytest
 from sqlalchemy import func, select
 
-from app.agents.newsletter_writer import llm
+from app.agents.newsletter_writer import ai_writer
 from app.agents.newsletter_writer.exceptions import UnknownSectionError
 from app.agents.newsletter_writer.writer_agent import NewsletterWriterAgent
 from app.core.config import settings
@@ -22,6 +22,7 @@ from app.models.newsletter_draft import NewsletterDraft
 from app.models.newsletter_section import NewsletterSection
 from app.models.newsletter_version import NewsletterVersion
 from app.models.regeneration_history import RegenerationHistory
+from app.services import llm_client
 
 SAMPLES = [
     (
@@ -256,16 +257,60 @@ async def test_workflow_integration(workflow_service, session_factory, monkeypat
     assert state.get("linkedin_draft", {}).get("body")
 
 
-# --- LLM polish (mocked) --- #
-async def test_llm_polish(session_factory, monkeypatch) -> None:
-    async def fake_polish(text, brand):
-        return "POLISHED: " + text
+# --- AI writing (LLM mocked) --- #
+async def test_ai_writes_every_section_and_keeps_citations(session_factory, monkeypatch) -> None:
+    seen = {}
 
-    monkeypatch.setattr(llm, "polish_text", fake_polish)
+    async def fake_complete(system, user, *, json_schema=None, **kw):
+        seen["schema"], seen["user"] = json_schema, user
+        reply = {}
+        for key, node in json_schema["properties"].items():
+            if node["type"] == "string":
+                reply[key] = f"AI {key}"
+            elif node["type"] == "array" and node["items"]["type"] == "string":
+                reply[key] = [f"AI {key} 1", f"AI {key} 2"]
+            elif node["type"] == "array":
+                fields = node["items"]["properties"]
+                n = seen["user"].count('"source_material"')  # >= items in this section
+                reply[key] = [
+                    {f: ([f"AI {f}"] if v["type"] == "array" else f"AI {key}.{f}") for f, v in fields.items()}
+                ] * n
+            else:
+                reply[key] = {
+                    f: ([f"AI {f}"] if v["type"] == "array" else f"AI {key}.{f}") for f, v in node["properties"].items()
+                }
+        return "```json\n" + __import__("json").dumps(reply) + "\n```"  # fenced, like many chat replies
+
+    monkeypatch.setattr(llm_client, "complete_text", fake_complete)
     monkeypatch.setattr(settings, "ENABLE_LLM_WRITER", True)
-    try:
-        await _seed(session_factory)
-        result = await NewsletterWriterAgent(session_factory).generate_newsletter()
-    finally:
-        monkeypatch.setattr(settings, "ENABLE_LLM_WRITER", False)
-    assert result["content"]["executive_summary"].startswith("POLISHED:")
+    await _seed(session_factory)
+    result = await NewsletterWriterAgent(session_factory).generate_newsletter()
+    content = result["content"]
+
+    assert content["executive_summary"] == "AI executive_summary"
+    assert content["top_stories"] and all(
+        s["what_happened"] == "AI top_stories.what_happened" for s in content["top_stories"]
+    )
+    assert all(s["citation"]["source_url"].startswith("https://openai.com/") for s in content["top_stories"])
+    assert content["final_takeaways"] == ["AI final_takeaways 1", "AI final_takeaways 2"]
+    assert content["cover"]["ai"]["fields_applied"] > 10
+    # Source excerpts (not template filler) are what the model is given.
+    assert (
+        "source_material" in seen["user"]
+        and "OpenAI shipped the Agents SDK with orchestration, guardrails, tracing." in seen["user"]
+    )
+    # LinkedIn post is derived from the AI text.
+    assert "AI" in result["linkedin_post"]
+
+
+async def test_ai_failure_keeps_template_draft(session_factory, monkeypatch) -> None:
+    async def down(*a, **kw):
+        raise llm_client.LLMError("provider down")
+
+    monkeypatch.setattr(llm_client, "complete_text", down)
+    monkeypatch.setattr(settings, "ENABLE_LLM_WRITER", True)
+    await _seed(session_factory)
+    content = (await NewsletterWriterAgent(session_factory).generate_newsletter())["content"]
+    assert content["executive_summary"].startswith("This week in")  # template text
+    assert "ai" not in content["cover"]
+    assert ai_writer  # module imported

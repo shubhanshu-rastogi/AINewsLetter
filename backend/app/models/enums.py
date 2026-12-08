@@ -163,6 +163,7 @@ class VisualKind(StrEnum):
 class GenerationMethod(StrEnum):
     AI_IMAGE = "ai_image"
     PROGRAMMATIC = "programmatic"
+    UPLOADED = "uploaded"
 
 
 class VisualStatus(StrEnum):

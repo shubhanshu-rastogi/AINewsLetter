@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import base64
+import io
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 from app.agents.visual_generation import layout_engine as le
 from app.agents.visual_generation.brand_config import BrandConfig
@@ -47,17 +48,74 @@ def programmatic_cover(brand: BrandConfig, content: dict) -> Image.Image:
     return img
 
 
+def api_size_for(model: str) -> str:
+    """A landscape size the image model accepts (they only take fixed sizes)."""
+    if model.startswith("dall-e-3"):
+        return "1792x1024"
+    if model.startswith("dall-e-2"):
+        return "1024x1024"
+    return "1536x1024"  # gpt-image-* models
+
+
+_UPLOAD_FORMATS = {"PNG", "JPEG", "WEBP"}
+_MAX_UPLOAD_PIXELS = 40_000_000  # ~8K x 5K; rejects decompression bombs early
+
+
+def validate_upload(data: bytes) -> tuple[str, tuple[int, int]]:
+    """Check an uploaded image; return (format, (width, height)) or raise ValueError."""
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            fmt, size = img.format, img.size
+            if fmt not in _UPLOAD_FORMATS:
+                raise ValueError(f"Unsupported image format {fmt!r}; use PNG, JPEG or WebP.")
+            if size[0] * size[1] > _MAX_UPLOAD_PIXELS:
+                raise ValueError("Image is too large (max ~40 megapixels).")
+            img.verify()  # structural check without decoding the whole image
+    except ValueError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - PIL raises many types for bad input
+        raise ValueError("Not a readable image file.") from exc
+    return fmt, size
+
+
+def fit_to(data: bytes, size: tuple[int, int]) -> bytes:
+    """Center-crop and resize any image to exactly ``size``; return PNG bytes."""
+    with Image.open(io.BytesIO(data)) as img:
+        img = ImageOps.exif_transpose(img).convert("RGB")
+        fitted = ImageOps.fit(img, size, method=Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        fitted.save(out, format="PNG", optimize=True)
+        return out.getvalue()
+
+
 async def ai_generate_image(prompt: str, size: tuple[int, int]) -> bytes:
-    """Generate a cover via OpenAI Images API. Mocked in tests."""
+    """Generate a cover with the OpenAI Images API, cropped to ``size``. Mocked in tests.
+
+    Image models accept only a few fixed sizes, so we request a supported
+    landscape size and crop to the cover's 1200x630.
+    """
+    import httpx
     from openai import AsyncOpenAI
 
-    client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
-    result = await client.images.generate(
-        model=settings.AI_IMAGE_MODEL,
-        prompt=prompt,
-        size=f"{size[0]}x{size[1]}",
-    )
-    return base64.b64decode(result.data[0].b64_json)
+    if not settings.OPENAI_API_KEY:
+        raise RuntimeError("OPENAI_API_KEY is not set (AI covers use OpenAI's image API).")
+    model = settings.AI_IMAGE_MODEL
+    client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)  # always api.openai.com for images
+    kwargs = {"model": model, "prompt": prompt, "size": api_size_for(model)}
+    if model.startswith("dall-e"):
+        kwargs["response_format"] = "b64_json"  # dall-e returns URLs by default
+    result = await client.images.generate(**kwargs)
+    image = result.data[0]
+    if getattr(image, "b64_json", None):
+        raw = base64.b64decode(image.b64_json)
+    elif getattr(image, "url", None):
+        async with httpx.AsyncClient(timeout=60.0) as http:
+            resp = await http.get(image.url)
+            resp.raise_for_status()
+            raw = resp.content
+    else:
+        raise RuntimeError("Image API returned no image data.")
+    return fit_to(raw, size)
 
 
 async def generate_cover(

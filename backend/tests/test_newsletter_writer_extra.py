@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 
 import pytest
 
-from app.agents.newsletter_writer import llm
 from app.agents.newsletter_writer.brand import load_brand
 from app.agents.newsletter_writer.writer_agent import NewsletterWriterAgent
 from app.core.config import settings
@@ -15,6 +14,7 @@ from app.models.collected_article import CollectedArticle
 from app.models.content_source import ContentSource
 from app.models.enums import ArticleStatus, CollectionMethod, SourceType, VerificationStatus
 from app.models.enums import NewsletterSection as NS
+from app.services import llm_client
 from app.services.newsletter_stats import get_newsletter_stats
 
 SAMPLES = [
@@ -106,31 +106,28 @@ async def test_newsletter_stats_direct(session_factory) -> None:
     assert stats.top_sections_regenerated.get("trends") == 1
 
 
-async def test_llm_anthropic_polish(monkeypatch) -> None:
-    async def fake(text, brand):
-        return "A:" + text
+async def test_llm_client_routes_by_provider(monkeypatch) -> None:
+    async def fake_anthropic(system, user, *, json_schema, max_tokens):
+        return "A:" + user
 
-    monkeypatch.setattr(llm, "_anthropic_polish", fake)
+    async def fake_openai(system, user, *, json_schema):
+        return "O:" + user
+
+    monkeypatch.setattr(llm_client, "_anthropic", fake_anthropic)
+    monkeypatch.setattr(llm_client, "_openai", fake_openai)
     monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
-    assert await llm.polish_text("hi", load_brand()) == "A:hi"
-
-
-async def test_llm_openai_polish(monkeypatch) -> None:
-    async def fake(text, brand):
-        return "O:" + text
-
-    monkeypatch.setattr(llm, "_openai_polish", fake)
+    assert await llm_client.complete_text(None, "hi") == "A:hi"
     monkeypatch.setattr(settings, "LLM_PROVIDER", "openai")
-    try:
-        assert await llm.polish_text("hi", load_brand()) == "O:hi"
-    finally:
-        monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
+    assert await llm_client.complete_text(None, "hi") == "O:hi"
+    assert await llm_client.complete_text(None, "hi", provider_override="anthropic") == "A:hi"
+    assert load_brand()
 
 
-async def test_llm_polish_returns_input_on_error(monkeypatch) -> None:
-    async def boom(text, brand):
-        raise RuntimeError("down")
-
-    monkeypatch.setattr(llm, "_anthropic_polish", boom)
-    monkeypatch.setattr(settings, "LLM_PROVIDER", "anthropic")
-    assert await llm.polish_text("hi", load_brand()) == "hi"
+def test_extract_json_tolerates_fences_and_prose() -> None:
+    assert llm_client.extract_json('{"a": 1}') == {"a": 1}
+    assert llm_client.extract_json('Sure!\n```json\n{"a": 2}\n```\nDone.') == {"a": 2}
+    assert llm_client.extract_json('Here you go: {"a": 3} hope it helps') == {"a": 3}
+    with pytest.raises(llm_client.LLMError):
+        llm_client.extract_json("no json here")
+    with pytest.raises(llm_client.LLMError):
+        llm_client.extract_json("{broken: json}")

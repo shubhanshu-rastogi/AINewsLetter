@@ -14,6 +14,12 @@ newsletter platform. It talks to the FastAPI backend over REST.
   issue's self-hosted **web page** (rendered HTML, shareable) and a **Published**
   column: live **Beehiiv ↗ / LinkedIn ↗** links when real publishing is on,
   otherwise *simulated* / *prepared* chips (hover for why).
+- **AI draft** (at review) — **✨ Rewrite with AI** using the model from Settings,
+  or **Use my ChatGPT / Claude / Gemini**: copy a ready-made prompt into your own
+  chat app and paste the reply back (no API key needed).
+- **Visuals** — see the cover, the 10-slide LinkedIn carousel and cards; **⬆ Upload
+  cover** (PNG/JPEG/WebP, cropped to 1200×630), **↻ New cover**, **↻ Carousel &
+  cards**.
 - **Publishing retries** — the Dashboard lists channels queued for automatic
   retry (attempts, next attempt, last error) with a **↻ Retry now** button;
   History chips show *retrying* / *gave up* (hover for details).
@@ -86,6 +92,8 @@ src/
 │   ├── RunState.tsx    # status badge, progress bar, stage stepper
 │   ├── Publications.tsx# per-channel published links / status chips
 │   ├── RetryQueueCard.tsx # Dashboard card for queued publication retries
+│   ├── AIDraftCard.tsx # review: rewrite with AI / paste a chat-app reply
+│   ├── VisualsCard.tsx # cover, carousel, cards + upload / re-render
 │   └── DraftPreview.tsx# renders the generated newsletter content
 └── pages/
     ├── Login.tsx

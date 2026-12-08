@@ -7,12 +7,12 @@ are isolated here so tests can mock :func:`llm_classify`.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.models.collected_article import CollectedArticle
+from app.services import llm_client
 
 logger = get_logger("categorization.llm")
 
@@ -31,30 +31,29 @@ async def llm_classify(article: CollectedArticle) -> dict[str, Any] | None:
             text = await _openai_complete(prompt)
         else:
             text = await _anthropic_complete(prompt)
-        return json.loads(text)
+        return llm_client.extract_json(text)
     except Exception as exc:  # noqa: BLE001 - LLM is best-effort enrichment
         logger.warning("llm_classify_failed", error=str(exc))
         return None
 
 
-async def _anthropic_complete(prompt: str) -> str:
-    from anthropic import AsyncAnthropic
+_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "keywords": {"type": "array", "items": {"type": "string"}},
+        "topics": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": ["keywords", "topics"],
+    "additionalProperties": False,
+}
 
-    client = AsyncAnthropic(api_key=settings.ANTHROPIC_API_KEY)
-    message = await client.messages.create(
-        model=settings.LLM_MODEL,
-        max_tokens=512,
-        messages=[{"role": "user", "content": prompt}],
+
+async def _anthropic_complete(prompt: str) -> str:
+    # Thinking-aware text extraction + structured output live in llm_client.
+    return await llm_client.complete_text(
+        None, prompt, json_schema=_SCHEMA, max_tokens=4_000, provider_override="anthropic"
     )
-    return message.content[0].text
 
 
 async def _openai_complete(prompt: str) -> str:
-    from openai import AsyncOpenAI
-
-    client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
-    response = await client.chat.completions.create(
-        model=settings.LLM_MODEL,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    return response.choices[0].message.content or "{}"
+    return await llm_client.complete_text(None, prompt, json_schema=_SCHEMA, provider_override="openai")

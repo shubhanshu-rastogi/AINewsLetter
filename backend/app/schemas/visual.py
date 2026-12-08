@@ -31,6 +31,9 @@ class VisualRead(ORMModel):
 class VisualPreview(BaseModel):
     visual_id: str
     visual_kind: str | None
+    title: str | None = None
+    generation_method: str | None = None  # programmatic | ai_image | uploaded
+    slide_number: int | None = None
     file_path: str | None
     preview_url: str | None
     width: int | None

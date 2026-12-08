@@ -59,6 +59,9 @@ def test_mask_secret() -> None:
 
 def test_mask_text_redacts_tokens() -> None:
     assert "sk-1234567890abcdef" not in mask_text("key=sk-1234567890abcdef")
+    assert "api03-abcdEFGH1234" not in mask_text("invalid x-api-key sk-ant-api03-abcdEFGH1234_xyz")
+    assert "sk-proj-" not in mask_text("key sk-proj-AbC123dEf456-ghi")
+    assert "AIzaSyD" not in mask_text("key=AIzaSyD0123456789abcdefghijklmnopqrstu")
     masked_url = mask_text("postgresql://user:secretpw@host/db")
     assert "secretpw" not in masked_url
     assert "***" in mask_text("Authorization: Bearer abcdef123456")
@@ -71,12 +74,26 @@ def test_health_and_live(client: TestClient) -> None:
     assert live.status_code == 200 and live.json()["status"] == "ok"
 
 
-def test_readiness_reports_dependencies(client: TestClient) -> None:
-    # No database in the TestClient -> not ready (503), but structured.
+def test_readiness_reports_dependencies(client: TestClient, monkeypatch) -> None:
+    # Pin the DB probe so the result doesn't depend on whether a local
+    # PostgreSQL happens to be reachable on the developer's machine.
+    from app.services import health_service
+
+    async def db_down() -> bool:
+        return False
+
+    async def db_up() -> bool:
+        return True
+
+    monkeypatch.setattr(health_service, "ping_database", db_down)
     resp = client.get("/health/ready")
     assert resp.status_code == 503
     names = {d["name"] for d in resp.json()["dependencies"]}
     assert {"database", "redis", "scheduler", "disk"} <= names
+
+    monkeypatch.setattr(health_service, "ping_database", db_up)
+    assert client.get("/health/ready").status_code in (200, 503)  # 503 only if e.g. disk is low
+    assert next(d for d in client.get("/health/ready").json()["dependencies"] if d["name"] == "database")["healthy"]
 
 
 # --- metrics --- #

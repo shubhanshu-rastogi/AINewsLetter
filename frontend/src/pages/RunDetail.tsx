@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ApiError, Newsletters, WorkflowStatus, Workflows } from "../api";
 // Newsletters.htmlUrl provides the shareable web-page link.
+import AIDraftCard from "../components/AIDraftCard";
 import { PublicationLinks } from "../components/Publications";
+import VisualsCard from "../components/VisualsCard";
 import { ProgressBar, RunBadge, Stepper } from "../components/RunState";
 import DraftPreview from "../components/DraftPreview";
 
@@ -19,6 +21,7 @@ export default function RunDetail() {
   const [feedback, setFeedback] = useState("");
   const [showFeedback, setShowFeedback] = useState(false);
   const timer = useRef<number | null>(null);
+  const [visualsKey, setVisualsKey] = useState(0);
 
   const poll = useCallback(async () => {
     try {
@@ -104,6 +107,17 @@ export default function RunDetail() {
   }
 
   const awaiting = status.run_state === "awaiting_review";
+  const aiInfo = (draft?.cover as { ai?: { written_by?: string } } | undefined)?.ai;
+  async function onDraftUpdated() {
+    if (status?.newsletter_id) {
+      try {
+        setDraft((await Newsletters.get(status.newsletter_id)).content);
+      } catch {
+        /* next poll picks it up */
+      }
+    }
+    setVisualsKey((k) => k + 1);
+  }
   const interrupted = status.run_state === "interrupted";
   const terminal = ["completed", "rejected", "failed"].includes(status.run_state);
 
@@ -224,6 +238,18 @@ export default function RunDetail() {
             )}
           </dl>
         </div>
+      )}
+
+      {awaiting && status.newsletter_id && draft && (
+        <AIDraftCard
+          newsletterId={status.newsletter_id}
+          writtenBy={aiInfo?.written_by ?? null}
+          onUpdated={onDraftUpdated}
+        />
+      )}
+
+      {draft && status.newsletter_id && (
+        <VisualsCard newsletterId={status.newsletter_id} editable={awaiting} refreshKey={visualsKey} />
       )}
 
       {draft && (

@@ -12,3 +12,4 @@
 | 8 | **External APIs simulated by default** (`ENABLE_REAL_PUBLISHING=false`, `ENABLE_AI_IMAGES=false`) | No real external calls until enabled | Enable per-environment with keys; real paths are mock-tested |
 | 9 | **RPO up to 24h** with nightly dumps only | Data loss window | Enable WAL archiving/PITR or a managed DB for ≤1h RPO |
 | 10 | **No automated DB partitioning** | Table bloat at multi-year scale | Documented partitioning plan in `database_optimization.md`; implement before 10M+ rows |
+| 11 | **LLM fact-check hook is a stub** (`ENABLE_LLM_FACTCHECK`) | Fact-checking is rule-based (domain trust tiers + cross-source overlap); single-source stories from medium-trust blogs are excluded | Hidden from Settings; documented. Wire `llm_extract_claims` to `llm_client` if LLM claim extraction is wanted |

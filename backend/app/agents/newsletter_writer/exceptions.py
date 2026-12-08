@@ -13,3 +13,11 @@ class NoContentError(WriterError):
 
 class UnknownSectionError(WriterError):
     """Raised when a regeneration target section is not recognized."""
+
+
+class DraftLockedError(WriterError):
+    """Raised when editing a draft that is already approved / published."""
+
+
+class DraftNotFoundError(WriterError):
+    """Raised when a newsletter has no draft to work on."""

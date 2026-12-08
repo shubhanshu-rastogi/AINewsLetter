@@ -9,9 +9,11 @@ and startup/shutdown lifecycle. Run with::
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.api.articles import router as articles_router
@@ -135,6 +137,16 @@ def create_app() -> FastAPI:
     app.include_router(publish_router, prefix="/api/publish")
     app.include_router(publications_router, prefix="/api/publications")
     app.include_router(subscribers_router, prefix="/api/subscribers")
+
+    # Generated / uploaded images (cover, carousel, cards). Only the visuals
+    # folder is served - not the rest of the storage root.
+    visuals_dir = Path(settings.VISUAL_STORAGE_ROOT) / "visuals"
+    visuals_dir.mkdir(parents=True, exist_ok=True)
+    app.mount(
+        f"{settings.VISUAL_BASE_URL.rstrip('/')}/visuals",
+        StaticFiles(directory=visuals_dir, check_dir=False),
+        name="visuals",
+    )
 
     return app
 

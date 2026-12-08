@@ -106,7 +106,15 @@ ul{margin:8px 0;padding-left:20px}
 .footer a{color:#2563eb}
 .cta{display:inline-block;margin-top:10px;background:#1c2230;color:#fff;text-decoration:none;padding:10px 22px;border-radius:8px;font-weight:600}
 .notice{text-align:center;padding:80px 20px;color:#6b7280}
+.cover{display:block;width:100%;height:auto;border-radius:12px;margin:24px 0 0;border:1px solid #e3e6ec}
 """
+
+# The page's own policy: inline styles only (no scripts at all), images from
+# this site. Replaces the API-wide default, which blocks the inline <style>.
+PAGE_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+)
 
 
 def _page(title: str, body: str) -> str:
@@ -118,8 +126,11 @@ def _page(title: str, body: str) -> str:
     )
 
 
-def render_newsletter_html(newsletter: Newsletter, content: dict | None) -> str:
-    """Render the full newsletter page, or a friendly placeholder if no draft."""
+def render_newsletter_html(newsletter: Newsletter, content: dict | None, cover_url: str | None = None) -> str:
+    """Render the full newsletter page, or a friendly placeholder if no draft.
+
+    ``cover_url`` (same-site path to the cover image) is shown under the masthead.
+    """
     issue = newsletter.issue_number
     if not content:
         body = (
@@ -149,6 +160,8 @@ def render_newsletter_html(newsletter: Newsletter, content: dict | None) -> str:
         + (f"<span>{_esc(reading)} min read</span>" if reading else "")
         + "</div></div>"
     )
+    if cover_url:
+        parts.append(f"<img class='cover' src='{_esc(cover_url)}' alt='{_esc(name)} - issue {_esc(issue)} cover'>")
 
     if content.get("executive_summary"):
         parts.append(f"<div class='summary'><p>{_esc(content['executive_summary'])}</p></div>")

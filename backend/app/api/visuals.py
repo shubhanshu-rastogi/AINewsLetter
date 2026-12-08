@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agents.visual_generation.asset_storage import get_storage
 from app.agents.visual_generation.exceptions import VisualNotFoundError
 from app.agents.visual_generation.visual_agent import VisualGenerationAgent
-from app.api.deps import get_session
+from app.api.deps import get_session, require_reviewer
+from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 from app.models.enums import VisualKind
 from app.models.generated_visual import GeneratedVisual
@@ -31,8 +32,14 @@ def _preview(visual: GeneratedVisual) -> VisualPreview:
     return VisualPreview(
         visual_id=str(visual.id),
         visual_kind=visual.visual_kind,
+        title=visual.title,
+        generation_method=visual.generation_method,
+        slide_number=visual.slide_number,
         file_path=visual.file_path,
-        preview_url=storage.url_for(visual.file_path) if visual.file_path else None,
+        # ?v= busts browser caches when a visual is re-rendered in place.
+        preview_url=f"{storage.url_for(visual.file_path)}?v={visual.version}-{int(visual.created_at.timestamp())}"
+        if visual.file_path and visual.created_at
+        else None,
         width=visual.width,
         height=visual.height,
         version=visual.version,
@@ -58,6 +65,38 @@ async def generate_cover(newsletter_id: uuid.UUID) -> dict:
 async def generate_carousel(newsletter_id: uuid.UUID) -> dict:
     agent = VisualGenerationAgent(AsyncSessionLocal)
     return await agent.generate_carousel_only(str(newsletter_id))
+
+
+@router.post("/{newsletter_id}/cover/upload", dependencies=[Depends(require_reviewer)])
+async def upload_cover(newsletter_id: uuid.UUID, request: Request) -> dict:
+    """Use your own image as the cover. Send the raw file as the body (PNG, JPEG or WebP).
+
+    It is center-cropped to 1200x630. Example::
+
+        curl -X POST --data-binary @cover.png -H "Content-Type: image/png" \\
+             http://localhost:8000/api/visuals/<newsletter_id>/cover/upload
+    """
+    limit = settings.MAX_COVER_UPLOAD_BYTES
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > limit:
+            raise HTTPException(status_code=413, detail=f"Image exceeds {limit // 1_000_000} MB.")
+    if not body:
+        raise HTTPException(status_code=422, detail="Empty upload: send the image file as the request body.")
+    try:
+        return await VisualGenerationAgent(AsyncSessionLocal).upload_cover(str(newsletter_id), bytes(body))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/{newsletter_id}/refresh", response_model=GenerateResponse, dependencies=[Depends(require_reviewer)])
+async def refresh_visuals(newsletter_id: uuid.UUID) -> GenerateResponse:
+    """Re-render carousel + cards from the current draft, keeping the cover."""
+    result = await VisualGenerationAgent(AsyncSessionLocal).generate_all_visuals(
+        str(newsletter_id), include_cover=False
+    )
+    return GenerateResponse(**result)
 
 
 # --- reads --- #

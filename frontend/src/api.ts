@@ -54,6 +54,30 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
+// Raw-body upload (e.g. an image file) with the same auth/error handling.
+async function upload<T>(path: string, file: Blob): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": file.type || "application/octet-stream" };
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const res = await fetch(`${BASE}${path}`, { method: "POST", headers, body: file });
+  if (res.status === 401) {
+    clearToken();
+    window.dispatchEvent(new CustomEvent("ainl:unauthorized"));
+    throw new ApiError(401, "Unauthorized");
+  }
+  if (!res.ok) {
+    let detail = res.statusText;
+    try {
+      const data = await res.json();
+      detail = data.detail ?? data.error?.message ?? JSON.stringify(data);
+    } catch {
+      /* ignore */
+    }
+    throw new ApiError(res.status, detail);
+  }
+  return (await res.json()) as T;
+}
+
 export const api = {
   get: <T>(p: string) => request<T>("GET", p),
   post: <T>(p: string, b?: unknown) => request<T>("POST", p, b ?? {}),
@@ -197,8 +221,44 @@ export const Settings = {
   update: (updates: Record<string, unknown>) => api.put<ConfigPayload & { changed: string[] }>("/api/settings", updates),
 };
 
+export interface Visual {
+  visual_id: string;
+  visual_kind: string | null; // cover | carousel_slide | summary_card | ...
+  title: string | null;
+  generation_method: string | null; // programmatic | ai_image | uploaded
+  slide_number: number | null;
+  preview_url: string | null;
+  width: number | null;
+  height: number | null;
+  version: number;
+}
+
+export interface AIDraftResult {
+  newsletter_id: string;
+  version: number;
+  fields_applied: number;
+  visuals_refreshed?: boolean;
+}
+
+export const Visuals = {
+  list: (newsletterId: string) => api.get<Visual[]>(`/api/visuals/${newsletterId}`),
+  uploadCover: (newsletterId: string, file: File) =>
+    upload<Record<string, unknown>>(`/api/visuals/${newsletterId}/cover/upload`, file),
+  // Re-draw the cover with code (or the AI image model, if enabled).
+  regenerateCover: (newsletterId: string) => api.post(`/api/visuals/generate/${newsletterId}/cover`),
+  // Re-render carousel + cards from the current text; keeps the cover.
+  refresh: (newsletterId: string) => api.post(`/api/visuals/${newsletterId}/refresh`),
+};
+
 export const Newsletters = {
   get: (id: string) => api.get<NewsletterDraft>(`/api/newsletters/${id}`),
+  // "Use your own chat app": prompt to copy, and import of the pasted reply.
+  aiPrompt: (id: string) =>
+    api.get<{ prompt: string; sections: string[]; source_articles: number }>(`/api/newsletters/${id}/ai-prompt`),
+  importAiDraft: (id: string, response: string) =>
+    api.post<AIDraftResult>(`/api/newsletters/${id}/ai-draft`, { response }),
+  // Rewrite the draft now with the LLM configured in Settings.
+  aiRewrite: (id: string) => api.post<AIDraftResult>(`/api/newsletters/${id}/ai-rewrite`),
   // Public, shareable HTML page for an issue (opens in a new tab).
   htmlUrl: (id: string) => `${BASE}/api/newsletters/${id}/html`,
 };
